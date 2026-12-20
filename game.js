@@ -524,7 +524,16 @@ function layoutFields(){
 }
 layoutFields()
 function drive(dt){
- if(!farm.tractor||farm.parked||t<rigWait)return
+ if(!farm.tractor)return
+ if(farm.parked){
+ if(dist(rig,garage)>.01){
+ let goal=rig.x<-.2&&rig.z<-.17?point(rig.x,garage.z):garage
+ move(rig,goal,dt*max(6,dist(rig,garage)*.75))
+ }
+ if(dist(rig,garage)<=.01){Object.assign(rig,garage);rig.a=0}
+ return
+ }
+ if(t<rigWait)return
  let b=route[stopIndex],now=Date.now()
  move(rig,b,dt*min(15,5.5+extra*.45))
  if(dist(rig,b)>.04)return
@@ -543,7 +552,7 @@ function machines(){
  rim(x,.08,z,2.25,farm.coins>=price?gold:cream)
  label(x,1.82,z,'🌱 +2 🪙 '+price,min(1,farm.coins/price))
  box(0x9f8869,3,.07,-.15,2.26,.12,1.92);rim(3,.16,-.15,1.84,cream)
- label(3,1.95,-.15,farm.tractor?(farm.parked?'🚜 ⏸️':'🚜 🟢'):'🚜 🪙 '+rigPrice,min(1,farm.coins/rigPrice))
+ label(3,1.95,-.15,farm.tractor?(farm.parked?(dist(rig,garage)>.01?'🚜 ↩️':'🚜 ⏸️'):'🚜 🟢'):'🚜 🪙 '+rigPrice,min(1,farm.coins/rigPrice))
  const a=rig.a,c=cos(a),d=sin(a),redPaint=farm.tractor?0xe83827:0x89959c
  function part(col,u,y,v,w,h,l){box(col,rig.x+c*u+d*v,y,rig.z+c*v-d*u,w,h,l,a)}
  part(redPaint,0,.81,.12,1,.56,1.52);part(0x64cce7,0,1.3,-.31,.87,.72,.83);part(redPaint,0,1.72,-.31,1.12,.17,1.05)
@@ -569,7 +578,77 @@ function farmButton(side){
 }
 const gate=farmButton('right:3%'),job=farmButton('left:50%;transform:translateX(-50%)')
 gate.textContent='🌾 農場'
+
+const cafeDoor={x:8.8,z:1},chef={x:0,z:0},grill={x:0,z:-3.8}
+const cafe=farm.cafe??={served:0,tray:null,orders:[0,1,2]}
+const tables=[-5,0,5].map((x,k)=>({x,z:2.5,k}))
+const dishes=[['🍞','🍞',1,0,0,2],['🍳','🥚',0,1,0,2],['🥪','🍞 🥚',1,1,0,5],['🍔','🍞 🍖',1,0,1,5]]
+let dining=false,thanks=[0,0,0],servedFood=[]
+function dineTask(){
+ let chosen=cafe.tray
+ if(chosen===null){
+ let table=tables.find(q=>dist(q,chef)<2.25&&t>=thanks[q.k])
+ if(!table)return null
+ let k=table.k,meal=dishes[cafe.orders[k]]
+ return ['📝 點餐 '+meal[0],()=>{cafe.tray={k,ready:false};notice(meal[0]+' → 👩‍🍳')}]
+ }
+ let {k,ready}=chosen,[icon,needs,b,e,m,pay]=dishes[cafe.orders[k]]
+ if(!ready){
+ if(dist(chef,grill)<2.55)return [needs+' → '+icon+' 🔥',()=>{
+ if(farm.bread<b||farm.eggs<e||s.meat<m)return notice('❌ '+(farm.bread<b?'🍞':farm.eggs<e?'🥚':'🍖'))
+ farm.bread-=b;farm.eggs-=e;s.meat-=m;chosen.ready=true;notice('✨ '+icon)
+ }]
+ if(dist(chef,tables[k])<2.25&&t>=popUntil)return ['↩️ 取消點餐',()=>{cafe.tray=null;notice('📝')}]
+ return null
+ }
+ if(dist(chef,tables[k])<2.25)return ['🍽️ 送餐 '+icon,()=>{
+ cafe.served++;farm.coins+=pay;thanks[k]=t+2.4;servedFood[k]=icon;cafe.orders[k]=(cafe.orders[k]+1)%4;cafe.tray=null;notice('🪙 +'+pay+' ❤️');setTimeout(()=>beep(945),140)
+ }]
+ return null
+}
+function diningMove(dt){
+ let x=dx+(keys.d||keys.arrowright||0)-(keys.a||keys.arrowleft||0),z=dz+(keys.s||keys.arrowdown||0)-(keys.w||keys.arrowup||0),v=hypot(x,z)
+ walk=v>.08?sin(t*15):0
+ if(v<=.08)return
+ face=Math.atan2(x,z);let d=dt*6/max(1,v)
+ const open=(a,b)=>tables.every(q=>hypot(a-q.x,b-q.z)>1.23)
+ let a=cl(chef.x+x*d,-7.45,7.45),b=cl(chef.z+z*d,-2.65,5.3)
+ if(open(a,chef.z))chef.x=a
+ if(open(chef.x,b))chef.z=b
+}
+function diningScene(){
+ let X=chef.x*.36,Z=chef.z*.4
+ cam.position.set(X,42,32+Z);cam.lookAt(X,0,Z);cam.updateMatrixWorld()
+ inventory.textContent='🍞 '+farm.bread+'　🥚 '+farm.eggs+'　🍖 '+s.meat+'　🪙 '+farm.coins+'　❤️ '+cafe.served
+ let task=dineTask();job.hidden=!task;if(task)job.textContent=task[0]
+ box(0x204553,0,-.45,0,80,.5,80)
+ for(let i=-8;i<=8;i++)for(let j=-6;j<=6;j++)box((i+j)%2?0xffeac5:0xf4b888,i,-.1,j,.999,.2,.999)
+ box(green,0,1.6,-6.3,17,3.2,.32)
+ for(let x of [-6,-3,0,3,6]){
+ box(cream,x,1.88,-6,2.61,2.21,.21);box(0x94dcfa,x,1.88,-5.84,2.33,1.98,.16);box(cream,x,1.88,-5.72,.1,1.98,.12)
+ cyl(gold,x,3.2,-4.85,.09,1.2,.09);shape(cone,red,x,2.77,-4.85,1.03,.68,1.03);orb(cream,x,2.39,-4.85,.42)
+ }
+ box(0xb45633,0,.68,-4.18,12,1.35,1.74);box(cream,0,1.4,-4.18,12.3,.19,1.94)
+ for(let x of [-1,0,1]){cyl(dark,x,1.55,-4,.91,.11,.91);rim(x,1.66,-4,.65,red)}
+ for(let k=0;k<4;k++){orb(plank,-5+k*.59,1.75,-4,.55,.48,.9);orb(cream,3.3+k*.53,1.8,-4,.46,.63,.46)}
+ let order=cafe.tray
+ label(0,2.25,-4,order&&!order.ready?'👇 '+dishes[cafe.orders[order.k]][1]+' → '+dishes[cafe.orders[order.k]][0]:'👩‍🍳')
+ for(let {x,z,k} of tables){
+ let happy=thanks[k]>t,goal=order?.k===k
+ cyl(brown,x,.58,z,.34,1.15,.34);cyl(k%2?green:red,x,1.11,z,2.63,.21,2.63);cyl(cream,x,1.25,z,1.18,.1,1.18)
+ box(wood,x,.46,z+1.56,1.31,.86,1.25);companion(point(x,z+1.75),(k+floor(cafe.served/3))%6)
+ label(x,2.28,z,happy?'❤️ 😋':(goal&&order.ready?'👇 ':'')+dishes[cafe.orders[k]][0]+' 🪙'+dishes[cafe.orders[k]][5])
+ if(happy)label(x,1.35,z,servedFood[k]);if(goal&&order.ready||!order&&!happy)rim(x,.074,z,3.1,gold)
+ }
+ for(let x of [-7,7]){cyl(brown,x,.58,-4,1.3,1.15,1.3);orb(green,x,1.8,-4,1.8,2.1,1.8)}
+ human(chef,face,true);orb(0xffffff,chef.x,2.42,chef.z,1.34,.79,1.24)
+ if(popUntil>t)label(chef.x,3.1,chef.z,popText)
+ else if(order)label(chef.x,3,chef.z,(order.ready?'🍽️ ':'📝 ')+dishes[cafe.orders[order.k]][0]+(order.ready?'':' ⬆️'))
+ for(let k=num;k<labels.length;k++)labels[k].hidden=true
+ finish();r.render(scene,cam)
+}
 gate.onclick=()=>{
+ if(dining){release();dining=false;job.hidden=true;gate.textContent='🏝️ 回島';popUntil=0;save();return}
  release();start();farmingNow=!farmingNow;popUntil=0;walk=0;face=0
  Object.assign(farmer,{x:0,z:1});job.hidden=true;action.hidden=true
  for(let m of land.values())m.visible=!farmingNow
@@ -581,8 +660,10 @@ gate.onclick=()=>{
 }
 function notice(txt){popText=txt;popUntil=t+1.25;beep(630);save()}
 function harvestTask(){
- const now=Date.now(),q=[...beds,...pens,mill,stove,stall,pump,garage,landSign].sort((a,b)=>dist(a,farmer)-dist(b,farmer))[0]
+ if(dining)return dineTask()
+ const now=Date.now(),q=[...beds,...pens,mill,stove,stall,pump,garage,landSign,cafeDoor].sort((a,b)=>dist(a,farmer)-dist(b,farmer))[0]
  if(dist(q,farmer)>(beds.includes(q)?1.65:2.35))return null
+ if(q===cafeDoor)return ['🍽️ 開餐廳',()=>{dining=true;gate.textContent='🌾 回農場';Object.assign(chef,point(0,0));walk=face=popUntil=0;save()}]
  if(q===landSign){
  const price=landPrice()
  return ['🌱 買地 +2 🪙 '+price,()=>{
@@ -638,6 +719,7 @@ function harvestTask(){
 job.onclick=()=>{release();harvestTask()?.[1]()}
 function farmMove(dt){
  drive(dt)
+ if(dining){diningMove(dt);return}
  let x=dx+(keys.d||keys.arrowright||0)-(keys.a||keys.arrowleft||0),z=dz+(keys.s||keys.arrowdown||0)-(keys.w||keys.arrowup||0),v=hypot(x,z)
  walk=v>.08?sin(t*15):0
  if(v>.08){face=Math.atan2(x,z);let d=dt*6/max(v,1);farmer.x=cl(farmer.x+x*d,-10.4-extra,9);farmer.z=cl(farmer.z+z*d,-6.4,6.4)}
@@ -693,6 +775,9 @@ function farmScene(){
  for(let m of [-1,1])box(brown,6+m*1.62,1.76,3.75,.16,2.11,.14)
  for(let m=-3;m<=3;m++){box(m%2?red:cream,6+m*.56,2.83,3.75,.56,.22,2,0,0,.18);if(abs(m)<3)orb(plank,6+m*.58,1.48,4.16,.55,.44,.9)}
  label(6,3.4,3.75,'🍞 → 🪙')
+ box(cream,8.8,1,1,2,2,1.75);box(brown,8.8,.87,1.91,.9,1.72,.1)
+ for(let j=-2;j<=2;j++)box(j%2?cream:green,8.8+j*.46,2.22,1,.46,.36,2.2,0,0,.18)
+ label(8.8,2.9,1,'🍽️ 餐廳');rim(8.8,.09,1,3.12,gold)
  machines()
  human(farmer,face,true)
  if(popUntil>t)label(farmer.x,2.75,farmer.z,popText)
@@ -705,6 +790,7 @@ function render(){
  let i=max(0,Math.round(s.x/24)),X=s.x-cl((s.x-24*i)*.25,-1.5,1.5)*cl((11-abs(s.x-24*i))/3,0,1),Z=s.z*.71
  cam.position.set(X,42,32+Z);cam.lookAt(X,0,Z);cam.updateMatrixWorld();num=0
  gate.hidden=inside
+ if(dining){diningScene();return}
  if(farmingNow){farmScene();return}
  if(inside){room();return}
  expand.hidden=true;bedButton.hidden=true;workshop(i)
