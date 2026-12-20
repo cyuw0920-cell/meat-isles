@@ -90,7 +90,7 @@ onblur=onpagehide=()=>{release();save()}
 document.onvisibilitychange=()=>{release();save()}
 $('sound').onclick=()=>{s.mute=!s.mute;$('sound').textContent=s.mute?'🔇':'🔊';save()}
 if(s.mute)$('sound').textContent='🔇'
-$('pause').onclick=()=>{release();save();$('stats').textContent='🏝️ '+(maxI+1)+'　🐾 '+s.kills+'　🧺 '+s.stock;$('menu').showModal()}
+$('pause').onclick=()=>{release();save();$('stats').textContent='🏝️ '+(maxI+1)+'　⚔️ '+s.kills+'　🧺 '+s.stock;$('menu').showModal()}
 $('resume').onclick=()=>$('menu').close()
 let enemies=[],drops=[],fx=[],staff=[],cool=0,pay=0,auto=0,lastSave=0,project=new T.Vector3(),labels=[]
 const dist=(a,b)=>hypot(a.x-b.x,a.z-b.z),point=(x,z)=>({x,z}),site=(i,j)=>point(24*i+sites[j][0],sites[j][1])
@@ -298,13 +298,42 @@ function render(){
  meat((o.x+(o.X-o.x)*o.f)*(1-f)+(o.to?.x||0)*f,.32+sin(PI*o.f)*1.4+f*1.7+.055*sin(t*5),(o.z+(o.Z-o.z)*o.f)*(1-f)+(o.to?.z||0)*f,.86)
  }
  if(maxI){
- let {x,z}=pet,y=1.14+sin(t*5)*.16
- shadow(x,z,.78);orb(gold,x,y,z,.86,.83,.86)
- for(let k of [-1,1]){
- orb(cream,x+k*.46,y+.14*sin(t*19),z,.39,.24,.52)
- orb(dark,x+k*.14,y+.09,z+.37,.105)
+ const flock=pet.flock??=[]
+ const count=min(6,maxI)
+ if(maxI>6){
+ const home=site(i,1)
+ label(home.x,3.8,home.z,"🏡 "+(maxI-6))
  }
- shape(cone,0xff7326,x,y-.02,z+.46,.26,.29,.26,0,0,PI/2)
+ for(let kPet=0;kPet<count;kPet++){
+ const n=(max(0,i-6)+kPet)%maxI
+ const angle=kPet*2*PI/count+.42+t*.12
+ const radius=2.35
+ const goal=point(s.x+radius*sin(angle),s.z+radius*cos(angle))
+ const p=flock[kPet]??={...goal,time:t}
+ move(p,goal,min(.08,t-p.time)*(6+dist(p,goal)*1.4))
+ p.time=t
+ const {x,z}=p,y=.75+.17*sin(t*5+n),kind=n%6
+ const c=[gold,cream,0xfff8ed,0xffdacb,0xff929a,0xef8b38][kind]
+ shadow(x,z,.72)
+ orb(c,x,y,z,.88,.83,.88)
+ for(let k of [-1,1]){
+ const u=x+k*.34
+ orb(dark,x+k*.155,y+.095,z+.365,.105)
+ if(!kind)orb(cream,u+k*.1,y+.14*sin(t*19+n),z,.36,.24,.52)
+ else if(kind===3)orb(c,x+k*.18,y+.53,z,.2,.64,.22,0,-k*.18)
+ else if(kind>=4)shape(cone,c,u,y+.36,z,.28,.4,.29)
+ else{
+ orb(kind===1?dark:brown,u,y+.18,z,.36,.19,.21)
+ if(kind===1)shape(cone,gold,x+k*.23,y+.41,z,.16,.29,.16)
+ else orb(c,x+k*.14,y+.32,z+.14,.42)
+ }
+ }
+ if(!kind)shape(cone,0xff7326,x,y-.02,z+.46,.26,.29,.26,0,0,PI/2)
+ else{
+ orb(kind===2?brown:0xff8788,x,y-.07,z+.4,kind===1||kind===4?.42:.18,.2,.15)
+ if(kind===1)orb(dark,x-.22,y+.23,z+.18,.31)
+ }
+ }
  }
  human(s,face,true)
  if(swing>0)rim(s.x,.35,s.z,6.9*(1-swing/.25),gold)
@@ -318,7 +347,7 @@ function render(){
  for(let k of [-1,1])box(gold,s.x+sin(a)*d+k*cos(a)*.19,.24,s.z+cos(a)*d-k*sin(a)*.19,.22,.14,.68,a-k*.76)
  }
  for(let k=num;k<labels.length;k++)labels[k].hidden=true
- $('bag').textContent='🍖 '+s.meat;$('level').textContent='⚔️ '+lv;$('zone').textContent=themes[i%4][0]+' '+(i+1)
+ $('bag').textContent='🍖 '+s.meat;$('level').textContent='⚔️ '+lv;$('zone').textContent=themes[i%4][0]+' '+(i+1)+(maxI?' 🐾 '+maxI:'')
  $('guide').hidden=started
  finish();r.render(scene,cam)
 }
