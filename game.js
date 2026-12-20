@@ -487,6 +487,24 @@ function beast(e){
 
 // One shared homestead across islands. Crop dates survive closing the game.
 const farm=s.farm??={wheat:3,flour:0,bread:0,eggs:0,plots:[0,1,0,0,0,0],fed:[0,0,0],oven:0,stars:0}
+const pump={x:.15,z:-2.4},pumpCost=12
+farm.coins??=farm.stars||0
+function sprinkler(now){
+ const {x,z}=pump
+ if(!farm.pump){
+ cyl(0x4685b0,x,.09,z,1.75,.15,1.75);rim(x,.2,z,1.65,farm.coins>=pumpCost?gold:cream)
+ label(x,1.55,z,'💦 🪙 '+min(farm.coins,pumpCost)+'/'+pumpCost,min(1,farm.coins/pumpCost));return
+ }
+ cyl(0x1262ad,x,.31,z,1.3,.58,1.3);cyl(cream,x,.91,z,.36,1.25,.36)
+ box(0x27bbfc,x,1.55,z,1.46,.32,.42,t*3);orb(gold,x,1.83,z,.41)
+ for(let bed of beds){
+ let end=farm.plots[bed.k];if(end<=now)continue
+ for(let j=0;j<8;j++){
+ let u=(now/840+j/8+bed.k*.12)%1
+ orb(j%2?0x2bbaff:0xcfffff,x+(bed.x-x)*u,1.55-u+1.9*sin(u*PI),z+(bed.z-z)*u+.31*sin(t*6+j)*u,.14,.21,.14)
+ }
+ }
+}
 const farmer={x:0,z:1},beds=Array.from({length:6},(_,k)=>({x:-7+2.55*(k%3),z:-3.7+2.6*floor(k/3),k}))
 const flocks=['🐔','🦆','🪿'],pens=flocks.map((icon,k)=>({x:-7+k*3.7,z:4.45,icon,k}))
 const mill={x:3,z:-3.9},stove={x:7.3,z:-3.9},stall={x:6,z:3.75}
@@ -510,12 +528,22 @@ gate.onclick=()=>{
 }
 function notice(txt){popText=txt;popUntil=t+1.25;beep(630);save()}
 function harvestTask(){
- const now=Date.now(),q=[...beds,...pens,mill,stove,stall].sort((a,b)=>dist(a,farmer)-dist(b,farmer))[0]
+ const now=Date.now(),q=[...beds,...pens,mill,stove,stall,pump].sort((a,b)=>dist(a,farmer)-dist(b,farmer))[0]
  if(dist(q,farmer)>(beds.includes(q)?1.65:2.35))return null
+ if(q===pump){
+ if(farm.pump)return null
+ return ['🔨 💦 🪙 '+farm.coins+'/'+pumpCost,()=>{
+ if(farm.pump)return
+ if(farm.coins<pumpCost)return notice('🍞 → 🪙 '+(pumpCost-farm.coins))
+ farm.coins-=pumpCost;farm.pump=true
+ farm.plots=farm.plots.map(end=>min(end,now+4000));notice('💦 ✨');[660,880,1046].forEach((n,k)=>setTimeout(()=>beep(n,.24),k*120))
+ }]
+ }
  let k=q.k
  if(beds.includes(q)){
  let end=farm.plots[k]
- if(!end)return ['🌱 播種',()=>{farm.plots[k]=now+12000;notice('🌱 💧')}]
+ if(!end)return ['🌱 播種',()=>{farm.plots[k]=now+(farm.pump?4000:12000);notice('🌱 💧')}]
+ if(end>now&&farm.pump)return null
  if(end>now)return ['🌱 💧 澆水',()=>{farm.plots[k]=max(now,end-4000);notice('💧 −4')}]
  return ['🌾 收割',()=>{farm.wheat+=4;farm.plots[k]=0;notice('🌾 +4')}]
  }
@@ -532,7 +560,7 @@ function harvestTask(){
  farm.flour--;farm.rich=!!farm.eggs;if(farm.rich)farm.eggs--;farm.oven=now+3500;notice('🔥')
  }]
  }
- return ['🍞 1 → ⭐ 1',()=>{if(!farm.bread)return notice('🥣 → 🍞');farm.bread--;farm.stars++;s.meat+=5;notice('⭐ +1 🍖 +5')}]
+ return ['🍞 1 → 🪙 1',()=>{if(!farm.bread)return notice('🥣 → 🍞');farm.bread--;farm.stars++;farm.coins++;s.meat+=5;notice('🪙 +1 🍖 +5')}]
 }
 job.onclick=()=>{release();harvestTask()?.[1]()}
 function farmMove(dt){
@@ -552,7 +580,7 @@ function poultry(x,z,k,a,size){
 function farmScene(){
  let X=farmer.x*.69,Z=farmer.z*.65,now=Date.now()
  cam.position.set(X,42,Z+32);cam.lookAt(X,0,Z);cam.updateMatrixWorld()
- inventory.textContent='🌾 '+farm.wheat+'　🥣 '+farm.flour+'　🥚 '+farm.eggs+'　🍞 '+farm.bread+'　⭐ '+farm.stars
+ inventory.textContent='🌾 '+farm.wheat+'　🥣 '+farm.flour+'　🥚 '+farm.eggs+'　🍞 '+farm.bread+'　🪙 '+farm.coins
  let task=harvestTask();job.hidden=!task;if(task)job.textContent=task[0]
  box(0xffd690,0,-.46,0,21,.51,16.5);box(0x99d855,0,-.16,0,20,.32,15.5)
  box(0xeac17f,0,.02,1.2,19,.035,1.7);box(0xeac17f,0,.022,0,1.65,.04,14)
@@ -560,8 +588,9 @@ function farmScene(){
  box(wood,k,.52,sign*7.2,.18,1,.2);box(plank,k,.61,sign*7.2,1,.24,.12)
  if(k%3===0){cyl(brown,k,.74,sign*7.55,.35,1.45,.35);orb(green,k,1.85,sign*7.55,2.25);orb(0x4dba60,k,2.59,sign*7.55,1.75)}
  }
+ sprinkler(now)
  for(let {x,z,k} of beds){
- let end=farm.plots[k],grown=end&&end<=now,h=.22+.83*cl(1-(end-now)/12000,0,1)
+ let end=farm.plots[k],grown=end&&end<=now,h=.22+.83*cl(1-(end-now)/(farm.pump?4000:12000),0,1)
  box(wood,x,.09,z,2.36,.17,2.36);box(0x874527,x,.19,z,2.13,.07,2.13)
  for(let j=0;j<9;j++){
  let a=x+(j%3-1)*.61,b=z+(floor(j/3)-1)*.61
@@ -588,7 +617,7 @@ function farmScene(){
  box(wood,6,.62,3.75,3.7,1.23,1.56)
  for(let m of [-1,1])box(brown,6+m*1.62,1.76,3.75,.16,2.11,.14)
  for(let m=-3;m<=3;m++){box(m%2?red:cream,6+m*.56,2.83,3.75,.56,.22,2,0,0,.18);if(abs(m)<3)orb(plank,6+m*.58,1.48,4.16,.55,.44,.9)}
- label(6,3.4,3.75,'🍞 → ⭐')
+ label(6,3.4,3.75,'🍞 → 🪙')
  human(farmer,face,true)
  if(popUntil>t)label(farmer.x,2.75,farmer.z,popText)
  for(let k=num;k<labels.length;k++)labels[k].hidden=true
