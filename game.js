@@ -67,13 +67,13 @@ function lumber(i){
 }
 action.onclick=()=>{
  release();start()
- if(inside){inside=false;nap=false;for(let m of land.values())m.visible=true;save();return}
- if(s.houses[center]===12&&dist(s,house(center))<2){inside=true;Object.assign(guest,point(0,2));face=0;walk=0;save();return}
+ if(inside){stand();use.hidden=true;inside=false;nap=false;for(let m of land.values())m.visible=true;save();return}
+ if(s.houses[center]===12&&dist(s,house(center))<2){inside=true;visitors.length=0;Object.assign(guest,point(0,2));face=0;walk=0;save();return}
  if(dist(s,bench(center))<1.95)craft()
 }
 const bedButton=document.createElement('button');document.body.append(bedButton);bedButton.hidden=true
 bedButton.style.cssText='position:fixed;bottom:8%;left:12%;padding:14px;background:#8056bc'
-bedButton.onclick=()=>{nap=!nap;beep(nap?330:660,.5)}
+bedButton.onclick=()=>{stand();nap=!nap;beep(nap?330:660,.5)}
 function workshop(i){
  const q=house(i),b=bench(i),n=s.houses[i]||0,{x,z}=q
  inventory.textContent='🪵 '+s.logs+'   🟫 '+s.boards
@@ -116,14 +116,93 @@ expand.onclick=()=>{
  s.boards-=cost;s.villas[center]=tier()+1;shine=t+2;save()
  ;[440,554,659,880].forEach((f,k)=>setTimeout(()=>beep(f,.4),120*k))
 }
+
+const use=document.createElement('button')
+document.body.append(use);use.hidden=true
+use.style.cssText='position:fixed;right:4%;bottom:8%;padding:14px;background:#1961a9;border:3px solid white'
+const visitors=[]
+let seated=false,channel=0,bubbles=false,lamp=0,tune=0
+const pool=(x,z)=>tier()===3&&abs(x-11)<2.22&&abs(z-3)<1.98
+function clearFloor(a,b,animal=false){
+ const l=tier()
+ return !(abs(a+4)<1.86&&abs(b+1.9)<2.55||abs(a-4)<1.8&&abs(b+3)<1.05||l>=2&&(abs(a+8)<1.55&&abs(b)<3||abs(a-8)<1.75&&abs(b+3)<1.7||abs(a+4.5)<1&&abs(b-4.6)<.85)||l===3&&(abs(a+12)<1.45&&abs(b+4)<1.6||abs(a-5)<1.1&&abs(b-4.8)<1||animal&&abs(a-11)<2.75&&abs(b-3)<2.55))
+}
+function nearby(){
+ if(seated)return '🚶 起來'
+ let l=tier(),{x,z}=guest
+ if(l>=2&&abs(x+8)<2.85&&abs(z)<3.25)return '🛋️ 坐下'
+ if(l>=2&&dist(guest,point(-4.5,4.6))<2.6)return '📺 換台'
+ if(l===3&&dist(guest,point(5,4.8))<2.6)return bubbles?'🫧 關閉':'🫧 泡泡'
+ if(l>=2&&dist(guest,point(8,-3))<3.25)return '🎹 彈琴'
+ if(dist(guest,point(4,-3))<2.85)return '💡 換色'
+ return ''
+}
+function stand(){if(seated){seated=false;Object.assign(guest,point(-6.18,0))}}
+use.onclick=()=>{
+ let what=nearby();release();beep(540)
+ if(seated){stand();return}
+ if(what.startsWith('🛋')){seated=true;Object.assign(guest,point(-7.84,0));face=PI/2;walk=0}
+ if(what.startsWith('📺'))channel=(channel+1)%4
+ if(what.startsWith('🫧'))bubbles=!bubbles
+ if(what.startsWith('💡'))lamp=(lamp+1)%4
+ if(what.startsWith('🎹')){beep([523,587,659,698,784,880,988,1046][tune++%8],.6,'triangle');musicAt=t+.48}
+}
+function roam(dt){
+ const l=tier(),w=5.8+(l-1)*4,d=4.1+(l-1)*1.6
+ for(let k=0;k<min(maxI,6);k++){
+ let p=visitors[k]??={x:-3+k*1.2,z:1.6+k%2,turn:0}
+ if(t>=p.turn){p.turn=t+.7+Math.random()*3;p.dir=Math.random()*PI*2;p.speed=Math.random()<.2?0:1.2+Math.random()*1.2}
+ let x=p.x+dt*sin(p.dir)*p.speed,z=p.z+dt*cos(p.dir)*p.speed
+ if(abs(x)>w||abs(z)>d||!clearFloor(x,z,true)||visitors.some(q=>q!==p&&hypot(x-q.x,z-q.z)<.94)){p.dir+=2.45;p.turn=t+.65}
+ else{p.x=x;p.z=z}
+ }
+}
+function companion(p,n){
+ const {x,z}=p,y=.75+.17*sin(t*5+n),kind=n%6
+ const c=[gold,cream,0xfff8ed,0xffdacb,0xff929a,0xef8b38][kind]
+ shadow(x,z,.72)
+ orb(c,x,y,z,.88,.83,.88)
+ for(let k of [-1,1]){
+ const u=x+k*.34
+ orb(dark,x+k*.155,y+.095,z+.365,.105)
+ if(!kind)orb(cream,u+k*.1,y+.14*sin(t*19+n),z,.36,.24,.52)
+ else if(kind===3)orb(c,x+k*.18,y+.53,z,.2,.64,.22,0,-k*.18)
+ else if(kind>=4)shape(cone,c,u,y+.36,z,.28,.4,.29)
+ else{
+ orb(kind===1?dark:brown,u,y+.18,z,.36,.19,.21)
+ if(kind===1)shape(cone,gold,x+k*.23,y+.41,z,.16,.29,.16)
+ else orb(c,x+k*.14,y+.32,z+.14,.42)
+ }
+ }
+ if(!kind)shape(cone,0xff7326,x,y-.02,z+.46,.26,.29,.26,0,0,PI/2)
+ else{
+ orb(kind===2?brown:0xff8788,x,y-.07,z+.4,kind===1||kind===4?.42:.18,.2,.15)
+ if(kind===1)orb(dark,x-.22,y+.23,z+.18,.31)
+ }
+}
+function playroom(l){
+ const what=nearby();use.hidden=nap||!what;use.textContent=what
+ if(l>=2){
+ box(brown,-4.5,.48,4.6,1.7,.86,.66);box(dark,-4.5,1.55,4.6,2.25,1.56,.32)
+ box([0x32668d,0x358548,0x924bbb,0xdb6739][channel],-4.5,1.55,4.79,2,.13+1,.08)
+ label(-4.5+.24*sin(t*2),1.27,4.98,['🐳','🦖','🦄','🚀'][channel])
+ }
+ if(l===3){
+ cyl(0x41cdca,5,.61,4.8,1.3,1.2,1.3);rim(5,1.25,4.8,1,gold);label(5,1.95,4.8,'🫧')
+ if(bubbles)for(let k=0;k<24;k++){let a=(t*.31+k*.137)%1;orb([0x9ceeff,0xffb2dc,0xd2adff][k%3],5+sin(k*4+t)*a*5,1.2+a*4,4.8+cos(k+t)*a*3,.2+.32*a)}
+ }
+ for(let k=0;k<min(maxI,6);k++)if(visitors[k])companion(visitors[k],k)
+}
 function indoors(dt){
+ roam(dt)
  if(nap){walk=0;return}
  let x=dx+(keys.d||keys.arrowright||0)-(keys.a||keys.arrowleft||0),z=dz+(keys.s||keys.arrowdown||0)-(keys.w||keys.arrowup||0),v=hypot(x,z)
  walk=v>.08?sin(t*15):0
  if(v<=.08)return
+ stand()
  face=Math.atan2(x,z)
- let l=tier(),w=6+(l-1)*4,d=4.4+(l-1)*1.6,speed=dt*5.9/max(1,v)
- const free=(a,b)=>!(abs(a+4)<1.86&&abs(b+1.9)<2.55||abs(a-4)<1.8&&abs(b+3)<1.05||l>=2&&(abs(a+8)<1.55&&abs(b)<3||abs(a-8)<1.75&&abs(b+3)<1.7)||l===3&&(abs(a-11)<2.7&&abs(b-3)<2.5||abs(a+12)<1.45&&abs(b+4)<1.6))
+ let l=tier(),w=6+(l-1)*4,d=4.4+(l-1)*1.6,speed=dt*(pool(guest.x,guest.z)?3.35:5.9)/max(1,v)
+ const free=clearFloor
  let a=cl(guest.x+x*speed,-w,w),b=cl(guest.z+z*speed,-d,d)
  if(free(a,guest.z))guest.x=a
  if(free(guest.x,b))guest.z=b
@@ -159,7 +238,10 @@ function room(){
  if(l===3){
  box(gold,11,.23,3,5,.48,4.5);box(0x40daff,11,.5,3,4.5,.12,4)
  for(let k=0;k<16;k++)orb(0xd8ffff,11+sin(k*3)*1.86,.61+.09*sin(k+t*4),3+cos(k*7)*1.65,.18)
- rim(11,.7,3,1.5,red);label(11,1.4,3,'🛟')
+ if(pool(guest.x,guest.z)){
+ let {x,z}=guest;rim(x,.66,z,1.53,0xff6949);rim(x,.63,z,1.8+t%1,0xffffff)
+ for(let k of [-1,1])orb(0xffbe83,x+k*.79,.74+.13*sin(t*10+k),z+k*.32*cos(t*10),.35)
+ }else{rim(11,.7,3,1.5,red);label(11,1.4,3,'🛟')}
  cyl(gold,-12,.55,-4,1.4,1.1,1.4);orb(0x48a56f,-12,2.15,-4,2.1,2.6,2.1)
  for(let x of [-5,0,5]){
  rim(x,3.5,-4,2,gold)
@@ -168,11 +250,11 @@ function room(){
  }
  cyl(0xd34457,0,.05,.6,5,.1,4);rim(0,.13,.6,3.6,cream)
  box(brown,-4,.36,-1.9,3,.72,4.5);box(cream,-4,.83,-1.9,2.9,.34,4.4);box(0xffffff,-4,1.1,-3.32,2.35,.26,.91);box(0x2795aa,-4,1.11,-1.25,2.96,.31,3.1)
- box(brown,4,1,-3,2.8,2,1.2);orb(gold,4,2.58,-3,1);shape(cone,cream,4,3.05,-3,1.54,1.12,1.54)
+ box(brown,4,1,-3,2.8,2,1.2);let tint=[cream,0xff6ac8,0x57dfff,0x91ee65][lamp];orb(tint,4,2.58,-3,1);shape(cone,tint,4,3.05,-3,1.54,1.12,1.54);label(4,3.8,-3,"💡")
  if(nap){box(0xffbe83,-4,1.52,-3.18,1,.65,.95);box(red,-4,1.57,-3.67,1.1,.65,.35);for(let k of [-1,1])box(dark,-4+k*.2,1.86,-3.17,.18,.04,.06);label(-4,2.6,-3,'💤')}
  else human(guest,face,true)
  if(t<shine)label(guest.x,3,guest.z,'✨ 🏡 '+l+' ⭐')
- for(let k=0;k<min(maxI,6);k++)label(-4.5+k*1.8,.5,3.8,['🐥','🐮','🐑','🐰','🐷','🐱'][k])
+ playroom(l)
  for(let k=num;k<labels.length;k++)labels[k].hidden=true
  finish();r.render(scene,cam)
 }
@@ -365,7 +447,10 @@ function meat(x,y,z,w=1){
 }
 function human(p,a,hero){
  let {x,z}=p,c=hero?0x167dc3:green,b=hero?abs(walk)*.13:abs(sin(t*10))*.07
- shadow(x,z,1.28)
+ const swim=inside&&pool(x,z)
+ if(swim)b=-.38+.085*sin(t*5)
+ else if(seated)b=1.08
+ else shadow(x,z,1.28)
  function part(col,u,y,v,w,h,d){box(col,x+cos(a)*u+sin(a)*v,y+b,z+cos(a)*v-sin(a)*u,w,h,d,a)}
  part(c,0,.79,0,.75,.77,.56);part(brown,0,.59,0,.8,.14,.61)
  part(0xffbe83,0,1.45,0,.92,.77,.81);part(brown,0,1.55,-.28,1,.78,.42)
@@ -373,7 +458,7 @@ function human(p,a,hero){
  part(gold,0,1.92,.52,.24,.24,.1);part(gold,0,1.1,0,.9,.18,.72)
  for(let k of [-1,1]){
  part(dark,k*.2,1.46,.416,.093,.155,.049)
- part(brown,k*.23,.24,k*(hero?walk:sin(t*10))*.21,.32,.42,.44)
+ if(seated)part(brown,k*.23,.48,.48,.33,.36,.97);else part(brown,k*.23,.24,k*(hero?walk:sin(t*10))*.21,.32,.42,.44)
  part(0xffbe83,k*.48,.85,.12,.24,.41,.36)
  }
  if(hero&&!inside){
@@ -458,27 +543,7 @@ function render(){
  const p=flock[kPet]??={...goal,time:t}
  move(p,goal,min(.08,t-p.time)*(6+dist(p,goal)*1.4))
  p.time=t
- const {x,z}=p,y=.75+.17*sin(t*5+n),kind=n%6
- const c=[gold,cream,0xfff8ed,0xffdacb,0xff929a,0xef8b38][kind]
- shadow(x,z,.72)
- orb(c,x,y,z,.88,.83,.88)
- for(let k of [-1,1]){
- const u=x+k*.34
- orb(dark,x+k*.155,y+.095,z+.365,.105)
- if(!kind)orb(cream,u+k*.1,y+.14*sin(t*19+n),z,.36,.24,.52)
- else if(kind===3)orb(c,x+k*.18,y+.53,z,.2,.64,.22,0,-k*.18)
- else if(kind>=4)shape(cone,c,u,y+.36,z,.28,.4,.29)
- else{
- orb(kind===1?dark:brown,u,y+.18,z,.36,.19,.21)
- if(kind===1)shape(cone,gold,x+k*.23,y+.41,z,.16,.29,.16)
- else orb(c,x+k*.14,y+.32,z+.14,.42)
- }
- }
- if(!kind)shape(cone,0xff7326,x,y-.02,z+.46,.26,.29,.26,0,0,PI/2)
- else{
- orb(kind===2?brown:0xff8788,x,y-.07,z+.4,kind===1||kind===4?.42:.18,.2,.15)
- if(kind===1)orb(dark,x-.22,y+.23,z+.18,.31)
- }
+ companion(p,n)
  }
  }
  human(s,face,true)
