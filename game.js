@@ -104,7 +104,7 @@ function workshop(i){
  for(let k=0;k<min(5,s.logs);k++)box(wood,s.x+.6,.7+k*.23,s.z+.21,.8,.2,.22)
 }
 s.villas??={}
-const guest=point(0,3),tier=()=>s.villas[center]||1
+const guest={x:0,z:3},tier=()=>s.villas[center]||1
 const expand=document.createElement('button')
 document.body.append(expand);expand.hidden=true
 expand.style.cssText='position:fixed;top:calc(68px + env(safe-area-inset-top));right:3%;background:#96501d;border:3px solid #ffda61;padding:10px 16px'
