@@ -539,9 +539,9 @@ function drive(dt){
  if(dist(rig,b)>.04)return
  let end=farm.plots[b.k]
  if(!end||end<=now){
- if(end)farm.wheat+=4
- farm.plots[b.k]=now+(irrigating()?4000:12000)
- rigFlash=t+.52;rigText=end?'🌾 +4  🌱':'🌱';rigWait=t+.16
+ const crop=end?reap(b.k):''
+ plant(b.k,now)
+ rigFlash=t+.52;rigText=crop+' 🌱'+seeds[farm.seed];rigWait=t+.16
  if(t-lastSave>1.5){save();lastSave=t}
  }
  stopIndex=(stopIndex+1)%route.length
@@ -744,8 +744,126 @@ gate.onclick=()=>{
  $('guide').hidden=true;save()
 }
 function notice(txt){popText=txt;popUntil=t+1.25;beep(630);save()}
+
+// The planted crop and the next seed are independent.
+const seeds=['🌾','🌻','🌷','🌹'],goods=['🍞',...seeds.slice(1)],cropNames=['小麥','向日葵','鬱金香','玫瑰']
+farm.seed??=0;farm.crops??=[];farm.flowers??=[0,0,0,0];farm.shelf??=[0,0,0,0]
+const seedBtn=farmButton('left:3%'),ovenCost=24
+function plant(k,now){farm.crops[k]=farm.seed;farm.plots[k]=now+(irrigating()?4000:12000)}
+function reap(k){
+ let type=farm.crops[k]||0;farm.plots[k]=0
+ if(type)farm.flowers[type]+=2;else farm.wheat+=4
+ return seeds[type]+(type?' +2':' +4')
+}
+function grind(n){
+ if(![1,5,10].includes(n)||farm.wheat<n)return false
+ farm.wheat-=n;farm.flour+=n;notice('🥣 +'+n);return true
+}
+function improve(){
+ if(farm.autoBake||farm.coins<ovenCost)return false
+ farm.coins-=ovenCost;farm.autoBake=true;notice('🔥 ⭐');return true
+}
+function loadOven(input,n,egg){
+ if(farm.oven||!['wheat','flour'].includes(input)||!Number.isSafeInteger(n)||n<1||farm[input]<n||(!farm.autoBake&&(n!==1||input!=='flour'))||(egg&&farm.eggs<n))return false
+ farm[input]-=n;if(egg)farm.eggs-=n
+ farm.rich=egg;farm.batchSize=n;farm.oven=Date.now()+3500*n;notice('🔥 ×'+n);return true
+}
+function baked(){return !farm.oven?0:cl((farm.batchSize||1)-Math.ceil((farm.oven-Date.now())/3500),0,farm.batchSize||1)}
+function collectLoaves(){
+ let n=baked();if(!n)return
+ let total=n*(farm.rich?3:1);farm.bread+=total;farm.batchSize=(farm.batchSize||1)-n
+ if(!farm.batchSize)farm.oven=0
+ notice('🍞 +'+total)
+}
+const available=i=>i?farm.flowers[i]:farm.bread
+function shelve(i,n){
+ if(!Number.isSafeInteger(n)||n<1||available(i)<n)return false
+ if(i)farm.flowers[i]-=n;else farm.bread-=n
+ farm.shelf[i]+=n;save();return true
+}
+let source='wheat',qty=1,addEgg=false
+function popup(mode){
+ release();panel.innerHTML=''
+ function row(text){let el=document.createElement('div');el.style.cssText='margin:7px auto;display:flex;justify-content:center;align-items:center;flex-wrap:wrap;gap:6px';el.textContent=text;panel.append(el);return el}
+ function btn(el,txt,fn,disabled=false,active=false){let b=document.createElement('button');b.style.cssText='padding:11px 15px;font-size:clamp(16px,2vw,22px);background:'+(disabled?'#526879':active?'#a85713':'#087861');b.textContent=txt;b.disabled=disabled;b.onclick=fn;el.append(b)}
+ function close(){panel.close();release()}
+ if(mode==='seed'){
+ row('🌱 選種子　🚜')
+ seeds.forEach((icon,k)=>btn(row(''),icon+' '+cropNames[k]+'　'+(k?farm.flowers[k]:farm.wheat)+(farm.seed===k?' ✅':''),()=>{farm.seed=k;close();notice('🚜 '+icon)},false,farm.seed===k))
+ }else if(mode==='mill'){
+ row('🌾 '+farm.wheat+' → 🥣 '+farm.flour)
+ let line=row('');for(let n of [1,5,10])btn(line,'磨 '+n,()=>{grind(n);popup(mode)},farm.wheat<n)
+ }else if(mode==='shelf'){
+ row('🎒 背包 → 🛒 貨架')
+ goods.forEach((icon,k)=>{let line=row(icon+' '+available(k)+' → '+farm.shelf[k]+'　');for(let n of [1,5,10])btn(line,'+'+n,()=>{shelve(k,n);popup(mode)},available(k)<n)})
+ }else{
+ row('🔥 烤爐　🪙 '+farm.coins)
+ if(!farm.autoBake){
+ btn(row(''),'⬆️ 自動烤爐 🪙 '+ovenCost,()=>{improve();source='wheat';qty=1;addEgg=false;popup(mode)},farm.coins<ovenCost)
+ source='flour';qty=1
+ }else{
+ let line=row('');for(let key of ['wheat','flour'])btn(line,(source===key?'✅ ':'')+(key==='wheat'?'🌾 ':'🥣 ')+farm[key],()=>{source=key;qty=1;popup(mode)},false,key===source)
+ let amounts=row('');for(let n of [-5,-1,1,5,10])btn(amounts,(n>0?'+':'')+n,()=>{qty=cl(qty+n,1,max(1,farm[source]));popup(mode)},n<0?qty===1:qty>=farm[source])
+ }
+ btn(row(''),(addEgg?'✅ ':'')+'🥚 '+farm.eggs,()=>{addEgg=!addEgg;popup(mode)},false,addEgg)
+ row((source==='wheat'?'🌾 ':'🥣 ')+qty+(addEgg?' + 🥚 '+qty:'')+' → 🍞 '+qty*(addEgg?3:1))
+ btn(row(''),'🔥 開始',()=>{if(loadOven(source,qty,addEgg))close()},farm[source]<qty||addEgg&&farm.eggs<qty)
+ }
+ btn(row(''),'↩️ 回農場',close)
+ if(!panel.open)panel.showModal()
+}
+seedBtn.onclick=()=>popup('seed')
+function flower(k,x,y,z){
+ box(green,x,y-.28,z,.065,.59,.065)
+ if(k===1){orb(gold,x,y,z,.55,.54,.22);orb(brown,x,y+.04,z+.09,.28,.28,.16)}
+ if(k===2)for(let a of [-1,0,1])orb(0xff69b5,x+a*.12,y+.05*abs(a),z,.22,.41,.29)
+ if(k===3){orb(0xdc1748,x,y,z,.5,.44,.49);orb(0xff6875,x,y+.14,z,.25)}
+}
+
+const queue=[],departing=[]
+let arrive=0,saleAt=0,saleIcon='',visitor=0
+function customers(dt){
+ if(t>=arrive&&queue.length<5){
+ let k=-1
+ for(let j=0;j<4;j++){
+ let n=(visitor+j)%4
+ if(farm.shelf[n]>queue.filter(p=>p.k===n).length){k=n;break}
+ }
+ if(k>=0){queue.push({x:13.7,z:6.1,k,kind:visitor++%6,shopping:true});arrive=t+1.05}
+ }
+ for(let i=0;i<queue.length;i++){
+ let p=queue[i],goal=p.shopping?point(9.1+p.k*1.3,4.74):point(7.32+i*1.28,3.22)
+ move(p,goal,dt*3.8)
+ if(dist(p,goal)>.05)continue
+ if(p.shopping){p.shopping=false;continue}
+ if(i===0&&t>=saleAt&&farm.shelf[p.k]>0){
+ farm.shelf[p.k]--;farm.coins++;if(!p.k){s.meat+=5;farm.stars++}
+ saleIcon=goods[p.k];saleAt=t+2.6;departing.push(queue.shift());save();if(dist(farmer,stall)<7)beep(880);break
+ }
+ }
+ for(let i=departing.length-1;i>=0;i--){let p=departing[i];move(p,point(6.7,7.4),dt*2.5);if(p.z>7.2)departing.splice(i,1)}
+}
+function drawMarket(){
+ box(0xffd690,12.5,-.46,0,6,.51,16.5);box(0x99d855,12.35,-.17,0,5.1,.32,15.5)
+ box(0xf1c589,9.77,.045,4.26,9.92,.06,5.35)
+ box(wood,6,.62,3.75,1.75,1.23,1.42);box(cream,6,1.32,3.75,2,.21,1.53)
+ box(dark,6,1.76,3.75,.97,.72,.52);box(0x49e3a1,6,1.86,4.03,.79,.39,.08)
+ label(6,2.65,3.75,t<saleAt-1.1?saleIcon+' 🪙 +1':'🛒 上架')
+ for(let k=0;k<4;k++){
+ let x=9.1+k*1.3
+ box(brown,x,.58,5.92,1.28,1,.96);box(plank,x,1.15,5.92,1.28,.16,1.13)
+ for(let j=0;j<min(3,farm.shelf[k]);j++){
+ if(k)flower(k,x+(j-1)*.36,1.76,5.94)
+ else orb(plank,x+(j-1)*.36,1.46,5.94,.39,.46,.74)
+ }
+ }
+ label(11,2.44,6.25,goods.map((g,k)=>g+farm.shelf[k]).join(' '))
+ for(let p of queue){companion(p,p.kind);if(!p.shopping)label(p.x,1.69,p.z,goods[p.k])}
+ for(let p of departing){companion(p,p.kind);label(p.x,1.7,p.z,'❤️')}
+}
 function harvestTask(){
  if(dining)return dineTask()
+ if(farmer.x>8&&farmer.z>4.55)return ['🛒 上架',()=>popup('shelf')]
  const now=Date.now(),q=[...beds,...pens,mill,stove,stall,pump,garage,landSign,cafeDoor].sort((a,b)=>dist(a,farmer)-dist(b,farmer))[0]
  if(dist(q,farmer)>(beds.includes(q)?1.65:2.35))return null
  if(q===cafeDoor)return ['🍽️ 開餐廳',()=>{dining=true;gate.textContent='🌾 回農場';Object.assign(chef,point(0,0));walk=face=popUntil=0;save()}]
@@ -781,33 +899,31 @@ function harvestTask(){
  let k=q.k
  if(beds.includes(q)){
  let end=farm.plots[k]
- if(!end)return ['🌱 播種',()=>{farm.plots[k]=now+(irrigating()?4000:12000);notice('🌱 💧')}]
+ if(!end)return ['🌱 播種 '+seeds[farm.seed],()=>{plant(k,now);notice('🌱 '+seeds[farm.seed])}]
  if(end>now&&irrigating())return null
  if(end>now)return ['🌱 💧 澆水',()=>{farm.plots[k]=max(now,end-4000);notice('💧 −4')}]
- return ['🌾 收割',()=>{farm.wheat+=4;farm.plots[k]=0;notice('🌾 +4')}]
+ return [seeds[farm.crops[k]||0]+' 收割',()=>notice(reap(k))]
  }
  if(pens.includes(q))return [q.icon+' 餵食 🌾 1',()=>{
  if(!farm.wheat)return notice('🌱 → 🌾')
  farm.wheat--;farm.fed[k]++;farm.eggs++;notice(farm.fed[k]%3===0&&farm.fed[k]<=9?'🥚 → 🐣':'❤️ 🥚 +1')
  }]
- if(q===mill)return ['🌾 1 → 麵粉',()=>{if(!farm.wheat)return notice('🌱 → 🌾');farm.wheat--;farm.flour++;notice('🥣 +1')}]
+ if(q===mill)return ['🌾 磨粉 🥣',()=>popup('mill')]
  if(q===stove){
- if(farm.oven>now)return ['🔥 '+Math.ceil((farm.oven-now)/1000),()=>beep(250)]
- if(farm.oven)return ['🍞 出爐',()=>{let amount=farm.rich?3:1;farm.bread+=amount;farm.oven=0;notice('🍞 +'+amount)}]
- return ['🥣 1 '+(farm.eggs?'🥚 1 ':'')+'→ 🍞',()=>{
- if(!farm.flour)return notice('🌾 → 🥣')
- farm.flour--;farm.rich=!!farm.eggs;if(farm.rich)farm.eggs--;farm.oven=now+3500;notice('🔥')
- }]
+ if(baked())return ['🍞 收取 ×'+baked()*(farm.rich?3:1),collectLoaves]
+ if(farm.oven)return ['🔥 '+Math.ceil((farm.oven-now)/1000)+'s',()=>beep(250)]
+ return ['🔥 烤爐',()=>{source=farm.autoBake?'wheat':'flour';qty=1;addEgg=!farm.autoBake&&farm.eggs>0;popup('oven')}]
  }
- return ['🍞 1 → 🪙 1',()=>{if(!farm.bread)return notice('🥣 → 🍞');farm.bread--;farm.stars++;farm.coins++;s.meat+=5;notice('🪙 +1 🍖 +5')}]
+ return ['🛒 上架',()=>popup('shelf')]
 }
 job.onclick=()=>{release();harvestTask()?.[1]()}
 function farmMove(dt){
  drive(dt)
+ if(!dining)customers(dt)
  if(dining){diningMove(dt);return}
  let x=dx+(keys.d||keys.arrowright||0)-(keys.a||keys.arrowleft||0),z=dz+(keys.s||keys.arrowdown||0)-(keys.w||keys.arrowup||0),v=hypot(x,z)
  walk=v>.08?sin(t*15):0
- if(v>.08){face=Math.atan2(x,z);let d=dt*6/max(v,1);farmer.x=cl(farmer.x+x*d,-10.4-extra,9);farmer.z=cl(farmer.z+z*d,-6.4,6.4)}
+ if(v>.08){face=Math.atan2(x,z);let d=dt*6/max(v,1);farmer.x=cl(farmer.x+x*d,-10.4-extra,14);farmer.z=cl(farmer.z+z*d,-6.4,6.4)}
 }
 function poultry(x,z,k,a,size){
  const c=[cream,0xffc943,0xffffff][k],h=k===2?1.28:.89,b=.055*sin(9*t+a)
@@ -819,6 +935,7 @@ function poultry(x,z,k,a,size){
  for(let m of [-1,1]){dot(dark,m*.16,h+.1,.59,.095);dot(k===1?gold:0xffdda0,m*.43,.57,0,.33,.46,.74);dot(wood,m*.2,.15,.09,.2,.22,.29)}
 }
 function farmScene(){
+ seedBtn.textContent='🌱 種子 '+seeds[farm.seed]
  let X=farmer.x-cl(farmer.x*.31,-2.7,2.7),Z=farmer.z*.65,now=Date.now()
  cam.position.set(X,42,Z+32);cam.lookAt(X,0,Z);cam.updateMatrixWorld()
  inventory.textContent='🌾 '+farm.wheat+'　🥣 '+farm.flour+'　🥚 '+farm.eggs+'　🍞 '+farm.bread+'　🪙 '+farm.coins
@@ -836,10 +953,11 @@ function farmScene(){
  box(wood,x,.09,z,2.36,.17,2.36);box(0x874527,x,.19,z,2.13,.07,2.13)
  for(let j=0;j<9;j++){
  let a=x+(j%3-1)*.61,b=z+(floor(j/3)-1)*.61
- if(end){box(grown?gold:green,a,.23+h/2,b,.076,h,.08,0,.11*sin(t*3+j));orb(grown?0xffda46:0x7dce38,a,.24+h,b,.33,.55,.32)}
+ if(grown&&farm.crops[k])flower(farm.crops[k],a,1.09,b)
+ else if(end){box(grown?gold:green,a,.23+h/2,b,.076,h,.08,0,.11*sin(t*3+j));orb(grown?0xffda46:0x7dce38,a,.24+h,b,.33,.55,.32)}
  else orb(brown,a,.22,b,.4,.14,.35)
  }
- if((k===0||grown||dist(farmer,beds[k])<1.65)&&abs(x-X)<W/scale/2+1)label(x,1.86,z,grown?'🌾':end?'💧 '+Math.ceil((end-now)/1000):'🌱')
+ if((k===0||grown||dist(farmer,beds[k])<1.65)&&abs(x-X)<W/scale/2+1)label(x,1.86,z,grown?seeds[farm.crops[k]||0]:end?'💧 '+Math.ceil((end-now)/1000):'🌱')
  }
  for(let {x,z,k,icon} of pens){
  cyl(k===1?0x54dce2:0xb3e753,x,.055,z,3.55,.09,3.65)
@@ -855,11 +973,9 @@ function farmScene(){
  box(dark,7.3,.95,-2.69,1.91,1.24,.09)
  if(farm.oven>now)for(let m of [-1,0,1])shape(cone,gold,7.3+m*.43,.77,-2.57,.57,.94+.36*sin(t*11+m),.48)
  else if(farm.oven)orb(plank,7.3,.77,-2.55,1.21,.63,.69)
- label(7.3,3.35,-3.9,farm.oven?'🍞 '+max(0,Math.ceil((farm.oven-now)/1000)):'🥣 → 🍞')
- box(wood,6,.62,3.75,3.7,1.23,1.56)
- for(let m of [-1,1])box(brown,6+m*1.62,1.76,3.75,.16,2.11,.14)
- for(let m=-3;m<=3;m++){box(m%2?red:cream,6+m*.56,2.83,3.75,.56,.22,2,0,0,.18);if(abs(m)<3)orb(plank,6+m*.58,1.48,4.16,.55,.44,.9)}
- label(6,3.4,3.75,'🍞 → 🪙')
+ if(farm.autoBake)box(gold,7.3,2.27,-3.9,3.15,.21,2.72)
+ label(7.3,3.35,-3.9,farm.oven?'🍞 '+baked()*(farm.rich?3:1)+' / '+(farm.batchSize||1)*(farm.rich?3:1):farm.autoBake?'🌾 → 🍞':'🥣 → 🍞')
+ drawMarket()
  box(cream,8.8,1,1,2,2,1.75);box(brown,8.8,.87,1.91,.9,1.72,.1)
  for(let j=-2;j<=2;j++)box(j%2?cream:green,8.8+j*.46,2.22,1,.46,.36,2.2,0,0,.18)
  label(8.8,2.9,1,'🍽️ 餐廳');rim(8.8,.09,1,3.12,gold)
@@ -874,6 +990,7 @@ function render(){
  batch=dynamic;for(let m of batch.values())m.count=0
  let i=max(0,Math.round(s.x/24)),X=s.x-cl((s.x-24*i)*.25,-1.5,1.5)*cl((11-abs(s.x-24*i))/3,0,1),Z=s.z*.71
  cam.position.set(X,42,32+Z);cam.lookAt(X,0,Z);cam.updateMatrixWorld();num=0
+ seedBtn.hidden=!farmingNow||dining
  gate.hidden=inside
  if(dining){diningScene();return}
  if(farmingNow){farmScene();return}
