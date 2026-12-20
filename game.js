@@ -1,20 +1,20 @@
 import * as T from './three.js'
 const $=id=>document.getElementById(id),{sin,cos,abs,min,max,floor,hypot,PI}=Math,cl=(x,a,b)=>max(a,min(b,x))
 const slotKey=n=>'meat-isles.v1'+(n===1?'':'.'+n),activeKey='meat-isles.active'
-let currentSlot=1,lastSave,leaving=false
+let currentSlot=1,slotSnapshot,leaving=false
 function read(){try{
  const n=Number(localStorage.getItem(activeKey));if(n===2||n===3)currentSlot=n
  const raw=localStorage.getItem(slotKey(currentSlot)),data=JSON.parse(raw)
  if(raw!==null&&!Array.isArray(data?.p))throw Error()
- lastSave=raw;return data
+ slotSnapshot=raw;return data
 }catch{}}
 let s=read()||{x:-3,z:1,meat:0,p:[],kills:0,mute:false,stock:0}
 function save(){
  if(leaving)return false
  try{
   const k=slotKey(currentSlot)
-  if(lastSave===undefined||localStorage.getItem(k)!==lastSave)throw Error()
-  const raw=JSON.stringify(s);localStorage.setItem(k,raw);lastSave=raw;return true
+  if(slotSnapshot===undefined||localStorage.getItem(k)!==slotSnapshot)throw Error()
+  const raw=JSON.stringify(s);localStorage.setItem(k,raw);slotSnapshot=raw;return true
  }catch{$('zone').textContent='⚠️ 存檔';return false}
 }
 function showSlots(){
