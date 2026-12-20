@@ -620,6 +620,28 @@ function machines(){
  if(t<rigFlash)label(rig.x,2.12,rig.z,rigText)
 }
 const flocks=['🐔','🦆','🪿'],pens=flocks.map((icon,k)=>({x:-7+k*3.7,z:4.45,icon,k}))
+const troughs=farm.troughs??=pens.map(()=>({feed:0,ready:0,next:0}))
+function troughAt(i,now=Date.now()){
+ const a=troughs[i]
+ if(a.feed&&now>=a.next){
+  const count=min(a.feed,1+floor((now-a.next)/5000))
+  a.feed-=count;a.ready+=count;farm.fed[i]+=count
+  a.next=a.feed?a.next+5000*count:0
+ }
+ return a
+}
+function feedPen(i,n){
+ const a=troughAt(i)
+ if(![1,5,10].includes(n)||farm.wheat<n||a.feed+n>20)return false
+ if(!a.feed)a.next=Date.now()+5000
+ farm.wheat-=n;a.feed+=n;save();return true
+}
+function gatherEggs(i){
+ const a=troughAt(i),count=a.ready
+ if(!count)return 0
+ farm.eggs+=count;a.ready=0;notice('🥚 +'+count);return count
+}
+let updateTrough=null
 const mill={x:3,z:-3.9},stove={x:7.3,z:-3.9},stall={x:6,z:3.75}
 let farmingNow=false,popUntil=0,popText=''
 function farmButton(side){
@@ -893,11 +915,30 @@ function shelve(i,n){
 let source='wheat',qty=1,addEgg=false
 let shelfPage=0
 function popup(mode){
+ updateTrough=null
  release();panel.innerHTML=''
  function row(text){let el=document.createElement('div');el.style.cssText='margin:7px auto;display:flex;justify-content:center;align-items:center;flex-wrap:wrap;gap:6px';el.textContent=text;panel.append(el);return el}
  function btn(el,txt,fn,disabled=false,active=false){let b=document.createElement('button');b.style.cssText='padding:11px 15px;font-size:clamp(16px,2vw,22px);background:'+(disabled?'#526879':active?'#a85713':'#087861');b.textContent=txt;b.disabled=disabled;b.onclick=fn;el.append(b)}
  function close(){panel.close();release()}
- if(mode==='seed'){
+ if(pens.includes(mode)){
+ const i=mode.k,a=troughAt(i)
+ row(mode.icon+' 餵食槽　🎒 🌾 '+farm.wheat)
+ const status=row(''),actions=row(''),buttons=[]
+ for(const n of [1,5,10]){
+ btn(actions,'🌾 +'+n,()=>{if(feedPen(i,n))popup(mode)},farm.wheat<n||a.feed+n>20)
+ buttons.push(actions.children[buttons.length])
+ }
+ const take=row('');btn(take,'🥚 全收',()=>{if(gatherEggs(i))close()},!a.ready,true)
+ let prev=''
+ updateTrough=()=>{
+ const now=Date.now();troughAt(i,now)
+ const text='🌾 '+a.feed+'/20　'+(a.feed?'⏳ '+Math.ceil((a.next-now)/1000)+' 秒':'💤')+'　❤️ '+farm.fed[i]
+ if(prev===text)return
+ status.textContent=prev=text
+ buttons.forEach((b,j)=>{const n=[1,5,10][j];b.disabled=farm.wheat<n||a.feed+n>20;b.style.background=b.disabled?'#526879':'#087861'})
+ const b=take.children[0];b.textContent='🥚 全收 × '+a.ready;b.disabled=!a.ready;b.style.background=a.ready?'#a85713':'#526879'
+ };updateTrough()
+ }else if(mode==='seed'){
  row('🌱 選種子　🚜　🪙 '+farm.coins)
  let line
  seeds.forEach((icon,k)=>{
@@ -1042,10 +1083,7 @@ function harvestTask(){
  if(end>now)return ['🌱 💧 澆水',()=>{farm.plots[k]=max(now,end-4000);notice('💧 −4')}]
  return [seeds[farm.crops[k]||0]+' 收割',()=>notice(reap(k))]
  }
- if(pens.includes(q))return [q.icon+' 餵食 🌾 1',()=>{
- if(!farm.wheat)return notice('🌱 → 🌾')
- farm.wheat--;farm.fed[k]++;farm.eggs++;notice(farm.fed[k]%3===0&&farm.fed[k]<=9?'🥚 → 🐣':'❤️ 🥚 +1')
- }]
+ if(pens.includes(q))return [q.icon+' 餵食槽 🥚 '+troughAt(k).ready,()=>popup(q)]
  if(q===mill)return ['🌾 磨粉 🥣',()=>popup('mill')]
  if(q===stove){
  if(baked())return ['🍞 收取 ×'+baked()*(farm.rich?3:1),collectLoaves]
@@ -1082,7 +1120,7 @@ function farmScene(){
  box(0xeac17f,-1-extra/2,.02,1.2,21+extra,.035,1.7);box(0xeac17f,0,.022,0,1.65,.04,14)
  for(let k=max(-11-floor(extra),floor(X-W/scale/2)-2);k<=min(9,X+W/scale/2+2);k++)for(let sign of [-1,1]){
  box(wood,k,.52,sign*7.2,.18,1,.2);box(plank,k,.61,sign*7.2,1,.24,.12)
- if(k%3===0){cyl(brown,k,.74,sign*7.55,.35,1.45,.35);orb(green,k,1.85,sign*7.55,2.25);orb(0x4dba60,k,2.59,sign*7.55,1.75)}
+ if(k%3===0&&!(k===9&&sign===1)){cyl(brown,k,.74,sign*7.55,.35,1.45,.35);orb(green,k,1.85,sign*7.55,2.25);orb(0x4dba60,k,2.59,sign*7.55,1.75)}
  }
  sprinkler(now,X)
  for(let {x,z,k} of beds){
@@ -1100,9 +1138,13 @@ function farmScene(){
  for(let {x,z,k,icon} of pens){
  cyl(k===1?0x54dce2:0xb3e753,x,.055,z,3.55,.09,3.65)
  for(let m of [-1,1])box(wood,x+m*1.66,.42,z,.16,.76,3.45)
+ const trough=troughAt(k,now)
+ box(wood,x-.5,.26,z+1.36,1.68,.38,.56);box(brown,x-.5,.46,z+1.36,1.5,.04,.42)
+ if(trough.feed)box(gold,x-.5,.51,z+1.36,1.46*trough.feed/20,.09,.38)
+ for(let j=0;j<min(4,trough.ready);j++)orb(cream,x+.68+j%2*.32,.29,z+1.17+floor(j/2)*.33,.29,.4,.29)
  let chicks=min(3,floor(farm.fed[k]/3))
  for(let j=0;j<=chicks;j++){let a=t*(.59+k*.08)+j*2.1; poultry(x+.91*sin(a),z+.83*cos(a*1.4),k,cos(a)*1.35,j?.58:1)}
- label(x,2.35,z,icon+' ❤️ '+farm.fed[k])
+ label(x,2.35,z,icon+' 🌾'+trough.feed+' 🥚'+trough.ready)
  }
  cyl(cream,3,1.5,-3.9,2.5,3,2.5);shape(cone,red,3,3.54,-3.9,3.36,1.74,3.36)
  for(let k=0;k<4;k++){let a=t*.86+k*PI/2;box(wood,3-sin(a),2.56+cos(a),-2.52,.39,1.94,.16,0,a)}
@@ -1208,6 +1250,7 @@ function render(){
 }
 let prev=0
 function frame(ms){
+ if(panel.open&&updateTrough)updateTrough()
  let dt=min(.055,(ms-prev)/1000);prev=ms
  if(!$('menu').open&&!panel.open&&!document.hidden){if(started){t+=dt;service(dt);if(farmingNow)farmMove(dt);else if(inside)indoors(dt);else update(dt)}else if(center<0)update(0);render()}
  requestAnimationFrame(frame)
