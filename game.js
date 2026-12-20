@@ -297,7 +297,7 @@ function beep(n,len=.11,type='sine'){
 }
 function start(){ac??=new AudioContext();ac.resume();started=true}
 function release(){finger=null;dx=dz=0;$('stick').hidden=true;keys={}}
-onkeydown=e=>{if(!e.repeat&&!$('menu').open){start();keys[e.key.toLowerCase()]=1}}
+onkeydown=e=>{if(!e.repeat&&!$('menu').open&&!panel.open){start();keys[e.key.toLowerCase()]=1}}
 onkeyup=e=>delete keys[e.key.toLowerCase()]
 r.domElement.onpointerdown=e=>{
  if(finger)return
@@ -584,26 +584,110 @@ const cafe=farm.cafe??={served:0,tray:null,orders:[0,1,2]}
 const tables=[-5,0,5].map((x,k)=>({x,z:2.5,k}))
 const dishes=[['🍞','🍞',1,0,0,2],['🍳','🥚',0,1,0,2],['🥪','🍞 🥚',1,1,0,5],['🍔','🍞 🍖',1,0,1,5]]
 let dining=false,thanks=[0,0,0],servedFood=[]
+// Stock stays separate from the player's bag, including manual cooking.
+const cold=cafe.fridge??=[0,0,0],foods=['🍞','🥚','🍖'],fields=['bread','eggs','meat']
+const maid={x:-1,z:-1.55},pass={x:-1,z:-1.55},prices={maid:12,cook:18}
+let waitCook=0,nextTable=0,picked=false,crewDelay=0
+const owner=i=>i===2?s:farm
+function stock(i,n){
+ let bag=owner(i),key=fields[i]
+ if(!Number.isSafeInteger(n)||n<0||bag[key]<n)return false
+ bag[key]-=n;cold[i]+=n;return true
+}
+function hire(role){
+ if(!prices[role]||cafe[role]||farm.coins<prices[role])return false
+ farm.coins-=prices[role];cafe[role]=true;save();beep(840);return true
+}
+const office=farmButton('left:3%'),panel=document.createElement('dialog')
+office.textContent='🧊 冰箱 · 僱用';document.body.append(panel)
+panel.style.cssText='padding:16px;max-width:95vw;max-height:94dvh;overflow:auto;touch-action:pan-y'
+let amounts=[0,0,0]
+function refreshOffice(){
+ panel.innerHTML='<div style="margin-bottom:12px">🎒 → 🧊　🪙 '+farm.coins+'</div>'
+ function button(parent,text,fn,off=false){
+ let b=document.createElement('button');b.textContent=text;b.disabled=off;b.style.cssText='margin:3px;padding:9px 12px;font-size:clamp(15px,2vw,21px);background:'+(off?'#526879':'#11785f');b.onclick=fn;parent.append(b)
+ }
+ for(let i=0;i<3;i++){
+ let row=document.createElement('div'),have=owner(i)[fields[i]]
+ row.style.cssText='display:flex;align-items:center;justify-content:center;flex-wrap:wrap;margin:4px 0;background:#183547;border-radius:12px;padding:4px'
+ panel.append(row);let tag=document.createElement('span');tag.style.minWidth='165px';tag.textContent=foods[i]+' 🎒 '+have+'  🧊 '+cold[i];row.append(tag)
+ function change(n){amounts[i]=cl(amounts[i]+n,0,have);refreshOffice()}
+ button(row,'−',()=>change(-1),!amounts[i]);let val=document.createElement('span');val.style.minWidth='45px';val.textContent=String(amounts[i]);row.append(val)
+ button(row,'+1',()=>change(1),amounts[i]>=have);button(row,'+5',()=>change(5),amounts[i]>=have)
+ }
+ button(panel,'📥 放入',()=>{amounts.forEach((n,i)=>stock(i,n));amounts.fill(0);save();beep(710);refreshOffice()},!amounts.some(Boolean))
+ let line=document.createElement('p');line.style.margin='8px';panel.append(line)
+ for(let role of ['maid','cook'])button(line,(role==='maid'?'🎀 女僕':'👨‍🍳 大廚')+(cafe[role]?' ✅':' 🪙 '+prices[role]),()=>{hire(role);refreshOffice()},!!cafe[role]||farm.coins<prices[role])
+ button(panel,'▶ 回餐廳',()=>{panel.close();release()})
+}
+office.onclick=()=>{release();amounts.fill(0);refreshOffice();panel.showModal()}
+function missing(k){let d=dishes[cafe.orders[k]];return cold.findIndex((n,i)=>n<d[i+2])}
+function cookMeal(){
+ let order=cafe.tray
+ if(!order||order.ready)return
+ let lack=missing(order.k),d=dishes[cafe.orders[order.k]]
+ if(lack>=0)return notice('🧊 ❌ '+foods[lack])
+ for(let i=0;i<3;i++)cold[i]-=d[i+2]
+ order.ready=true;picked=false;waitCook=0
+ if(dining)notice('✨ '+d[0]);else save()
+}
+function deliver(){
+ if(!cafe.tray?.ready)return
+ let k=cafe.tray.k,[icon,,,,,pay]=dishes[cafe.orders[k]]
+ cafe.served++;farm.coins+=pay;thanks[k]=t+2.4;servedFood[k]=icon;cafe.orders[k]=(cafe.orders[k]+1)%4;cafe.tray=null
+ picked=false;nextTable=(k+1)%3;crewDelay=t+.6
+ if(dining){notice('🪙 +'+pay+' ❤️');setTimeout(()=>beep(945),140)}else save()
+}
+function availableTable(){
+ for(let j=0;j<3;j++){let k=(nextTable+j)%3;if(t>=thanks[k]&&missing(k)<0)return k}
+ return -1
+}
+function service(dt){
+ if(t<crewDelay)return
+ let order=cafe.tray
+ if(cafe.maid){
+ let k=order?order.k:availableTable()
+ let atTable=k>=0&&(!order||order.ready&&picked)
+ let dest=atTable?{x:tables[k].x,z:1}:pass
+ move(maid,dest,dt*3.7)
+ if(dist(maid,dest)<.1){
+ if(!order&&atTable){cafe.tray={k,ready:false};waitCook=0;save()}
+ else if(order?.ready){if(picked)deliver();else picked=true}
+ }
+ }
+ if(cafe.cook&&order&&!order.ready&&missing(order.k)<0){waitCook+=dt;if(waitCook>=1.8)cookMeal()}
+}
+function staffScene(){
+ office.hidden=false
+ box(0x91dfea,-6.85,1.42,-3.3,1.66,2.8,1.35);box(cream,-6.85,1.63,-2.6,1.63,.09,.06);box(dark,-6.34,1.16,-2.56,.09,.6,.09)
+ let warn=cafe.tray?(!cafe.tray.ready&&missing(cafe.tray.k)>=0):!tables.some(q=>missing(q.k)<0)
+ label(-6.85,3.22,-3.3,warn?'🧊 補貨 ❗':'🧊')
+ function worker(x,z,isCook){
+ let y=.05*sin(t*10),c=isCook?0xffffff:0x353051
+ shadow(x,z,1.1)
+ for(let k of [-1,1]){box(dark,x+k*.2,.28,z,.25,.54,.3);orb(0xffbb8c,x+k*.46,.82+y,z+.18,.29)}
+ box(c,x,.82+y,z,.82,.85,.55);box(cream,x,.78+y,z+.3,.52,.58,.08);box(red,x,1.15+y,z+.33,.31,.15,.08)
+ box(0xffc692,x,1.54+y,z,.87,.75,.74);box(brown,x,1.89+y,z,.98,.23,.84)
+ for(let k of [-1,1]){box(dark,x+k*.17,1.54+y,z+.38,.09,.14,.05);if(!isCook)orb(brown,x+k*.45,1.56+y,z,.4,.77,.5)}
+ if(isCook){cyl(cream,x,2.09+y,z,.85,.43,.85);orb(0xffffff,x,2.39+y,z,1.35,.7,1.07)}
+ else{shape(cone,c,x,.69+y,z,1.37,.81,1.19);for(let k=-2;k<=2;k++)orb(0xffffff,x+k*.19,2.04+y-abs(k)*.05,z,.29);orb(0xff6785,x,2.08+y,z+.28,.32)}
+ }
+ if(cafe.maid){worker(maid.x,maid.z,false);if(cafe.tray)label(maid.x,2.5,maid.z,picked?'🍽️ '+dishes[cafe.orders[cafe.tray.k]][0]:'📝')}
+ if(cafe.cook){worker(1.36,-2.35,true);if(waitCook>0)label(1.36,2.92,-2.35,'🔥',waitCook/1.8)}
+}
 function dineTask(){
  let chosen=cafe.tray
- if(chosen===null){
- let table=tables.find(q=>dist(q,chef)<2.25&&t>=thanks[q.k])
- if(!table)return null
+ if(!chosen){
+ if(cafe.maid)return null
+ let table=tables.find(q=>dist(q,chef)<2.25&&t>=thanks[q.k]);if(!table)return null
  let k=table.k,meal=dishes[cafe.orders[k]]
- return ['📝 點餐 '+meal[0],()=>{cafe.tray={k,ready:false};notice(meal[0]+' → 👩‍🍳')}]
+ return ['📝 點餐 '+meal[0],()=>{cafe.tray={k,ready:false};waitCook=0;notice(meal[0]+' → 👩‍🍳')}]
  }
- let {k,ready}=chosen,[icon,needs,b,e,m,pay]=dishes[cafe.orders[k]]
+ let {k,ready}=chosen,[icon,needs]=dishes[cafe.orders[k]]
  if(!ready){
- if(dist(chef,grill)<2.55)return [needs+' → '+icon+' 🔥',()=>{
- if(farm.bread<b||farm.eggs<e||s.meat<m)return notice('❌ '+(farm.bread<b?'🍞':farm.eggs<e?'🥚':'🍖'))
- farm.bread-=b;farm.eggs-=e;s.meat-=m;chosen.ready=true;notice('✨ '+icon)
- }]
- if(dist(chef,tables[k])<2.25&&t>=popUntil)return ['↩️ 取消點餐',()=>{cafe.tray=null;notice('📝')}]
- return null
- }
- if(dist(chef,tables[k])<2.25)return ['🍽️ 送餐 '+icon,()=>{
- cafe.served++;farm.coins+=pay;thanks[k]=t+2.4;servedFood[k]=icon;cafe.orders[k]=(cafe.orders[k]+1)%4;cafe.tray=null;notice('🪙 +'+pay+' ❤️');setTimeout(()=>beep(945),140)
- }]
+ if(dist(chef,grill)<2.55&&!cafe.cook)return [needs+' → '+icon+' 🔥',cookMeal]
+ if(dist(chef,tables[k])<2.25&&t>=popUntil&&(!cafe.maid||missing(k)>=0))return ['↩️ 取消點餐',()=>{cafe.tray=null;waitCook=0;notice('📝')}]
+ }else if(!cafe.maid&&dist(chef,tables[k])<2.25)return ['🍽️ 送餐 '+icon,deliver]
  return null
 }
 function diningMove(dt){
@@ -619,7 +703,7 @@ function diningMove(dt){
 function diningScene(){
  let X=chef.x*.36,Z=chef.z*.4
  cam.position.set(X,42,32+Z);cam.lookAt(X,0,Z);cam.updateMatrixWorld()
- inventory.textContent='🍞 '+farm.bread+'　🥚 '+farm.eggs+'　🍖 '+s.meat+'　🪙 '+farm.coins+'　❤️ '+cafe.served
+ inventory.textContent='🧊 🍞 '+cold[0]+'　🥚 '+cold[1]+'　🍖 '+cold[2]+'　🪙 '+farm.coins+'　❤️ '+cafe.served
  let task=dineTask();job.hidden=!task;if(task)job.textContent=task[0]
  box(0x204553,0,-.45,0,80,.5,80)
  for(let i=-8;i<=8;i++)for(let j=-6;j<=6;j++)box((i+j)%2?0xffeac5:0xf4b888,i,-.1,j,.999,.2,.999)
@@ -631,6 +715,7 @@ function diningScene(){
  box(0xb45633,0,.68,-4.18,12,1.35,1.74);box(cream,0,1.4,-4.18,12.3,.19,1.94)
  for(let x of [-1,0,1]){cyl(dark,x,1.55,-4,.91,.11,.91);rim(x,1.66,-4,.65,red)}
  for(let k=0;k<4;k++){orb(plank,-5+k*.59,1.75,-4,.55,.48,.9);orb(cream,3.3+k*.53,1.8,-4,.46,.63,.46)}
+ staffScene()
  let order=cafe.tray
  label(0,2.25,-4,order&&!order.ready?'👇 '+dishes[cafe.orders[order.k]][1]+' → '+dishes[cafe.orders[order.k]][0]:'👩‍🍳')
  for(let {x,z,k} of tables){
@@ -643,12 +728,12 @@ function diningScene(){
  for(let x of [-7,7]){cyl(brown,x,.58,-4,1.3,1.15,1.3);orb(green,x,1.8,-4,1.8,2.1,1.8)}
  human(chef,face,true);orb(0xffffff,chef.x,2.42,chef.z,1.34,.79,1.24)
  if(popUntil>t)label(chef.x,3.1,chef.z,popText)
- else if(order)label(chef.x,3,chef.z,(order.ready?'🍽️ ':'📝 ')+dishes[cafe.orders[order.k]][0]+(order.ready?'':' ⬆️'))
+ else if(order&&!cafe.maid)label(chef.x,3,chef.z,(order.ready?'🍽️ ':'📝 ')+dishes[cafe.orders[order.k]][0]+(order.ready?'':' ⬆️'))
  for(let k=num;k<labels.length;k++)labels[k].hidden=true
  finish();r.render(scene,cam)
 }
 gate.onclick=()=>{
- if(dining){release();dining=false;job.hidden=true;gate.textContent='🏝️ 回島';popUntil=0;save();return}
+ if(dining){office.hidden=true;release();dining=false;job.hidden=true;gate.textContent='🏝️ 回島';popUntil=0;save();return}
  release();start();farmingNow=!farmingNow;popUntil=0;walk=0;face=0
  Object.assign(farmer,{x:0,z:1});job.hidden=true;action.hidden=true
  for(let m of land.values())m.visible=!farmingNow
@@ -869,7 +954,7 @@ function render(){
 let prev=0
 function frame(ms){
  let dt=min(.055,(ms-prev)/1000);prev=ms
- if(!$('menu').open&&!document.hidden){if(started){t+=dt;if(farmingNow)farmMove(dt);else if(inside)indoors(dt);else update(dt)}else if(center<0)update(0);render()}
+ if(!$('menu').open&&!panel.open&&!document.hidden){if(started){t+=dt;service(dt);if(farmingNow)farmMove(dt);else if(inside)indoors(dt);else update(dt)}else if(center<0)update(0);render()}
  requestAnimationFrame(frame)
 }
 requestAnimationFrame(frame)
