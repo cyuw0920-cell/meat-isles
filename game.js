@@ -461,12 +461,12 @@ function human(p,a,hero){
  if(seated)part(brown,k*.23,.48,.48,.33,.36,.97);else part(brown,k*.23,.24,k*(hero?walk:sin(t*10))*.21,.32,.42,.44)
  part(0xffbe83,k*.48,.85,.12,.24,.41,.36)
  }
- if(hero&&!inside){
+ if(hero&&!inside&&!farmingNow){
  let v=swing>0?1.2:.48
  part(brown,.65,.87,v,.13,1.48,.15);part(lv>1?gold:0xbbeafa,.75,1.45,v,.72,.55,.21)
  rim(x,.068,z,2.05,0xffffff)
  }
- let n=inside?0:hero?s.meat:p.n
+ let n=inside||farmingNow?0:hero?s.meat:p.n
  for(let k=0;k<min(n,50);k++)meat(x-sin(a)*.62+sin(t*4-k*.18)*k*.013,1.22+k*min(.37,5/max(n,1))+b,z-cos(a)*.62,1.1)
 }
 function beast(e){
@@ -484,10 +484,123 @@ function beast(e){
  if(boss){part(gold,0,1.61,.56,.56,.23,.57);for(let k of [-1,0,1])part(gold,.22*k,1.78,.8,.1,.23,.1)}
  if(e.hp<e.total){box(dark,x,2.23*w,z,1.3,.14,.1);box(red,x,2.24*w,z+.06,1.25*e.hp/e.total,.12,.09)}
 }
+
+// One shared homestead across islands. Crop dates survive closing the game.
+const farm=s.farm??={wheat:3,flour:0,bread:0,eggs:0,plots:[0,1,0,0,0,0],fed:[0,0,0],oven:0,stars:0}
+const farmer={x:0,z:1},beds=Array.from({length:6},(_,k)=>({x:-7+2.55*(k%3),z:-3.7+2.6*floor(k/3),k}))
+const flocks=['🐔','🦆','🪿'],pens=flocks.map((icon,k)=>({x:-7+k*3.7,z:4.45,icon,k}))
+const mill={x:3,z:-3.9},stove={x:7.3,z:-3.9},stall={x:6,z:3.75}
+let farmingNow=false,popUntil=0,popText=''
+function farmButton(side){
+ const b=document.createElement('button');document.body.append(b)
+ b.style.cssText='position:fixed;bottom:5%;'+side+';padding:13px 17px;background:#246e51;border:3px solid #fff4c2;box-shadow:0 5px #16482f'
+ b.hidden=true;return b
+}
+const gate=farmButton('right:3%'),job=farmButton('left:50%;transform:translateX(-50%)')
+gate.textContent='🌾 農場'
+gate.onclick=()=>{
+ release();start();farmingNow=!farmingNow;popUntil=0;walk=0;face=0
+ Object.assign(farmer,{x:0,z:1});job.hidden=true;action.hidden=true
+ for(let m of land.values())m.visible=!farmingNow
+ inventory.style.top=farmingNow?'max(14px,env(safe-area-inset-top))':'calc(65px + env(safe-area-inset-top))'
+ inventory.style.fontSize=farmingNow?'clamp(12px,1.7vw,20px)':'.8em'
+ gate.textContent=farmingNow?'🏝️ 回島':'🌾 農場'
+ for(let id of ['bag','level','zone'])$(id).style.visibility=farmingNow?'hidden':'visible'
+ $('guide').hidden=true;save()
+}
+function notice(txt){popText=txt;popUntil=t+1.25;beep(630);save()}
+function harvestTask(){
+ const now=Date.now(),q=[...beds,...pens,mill,stove,stall].sort((a,b)=>dist(a,farmer)-dist(b,farmer))[0]
+ if(dist(q,farmer)>(beds.includes(q)?1.65:2.35))return null
+ let k=q.k
+ if(beds.includes(q)){
+ let end=farm.plots[k]
+ if(!end)return ['🌱 播種',()=>{farm.plots[k]=now+12000;notice('🌱 💧')}]
+ if(end>now)return ['🌱 💧 澆水',()=>{farm.plots[k]=max(now,end-4000);notice('💧 −4')}]
+ return ['🌾 收割',()=>{farm.wheat+=4;farm.plots[k]=0;notice('🌾 +4')}]
+ }
+ if(pens.includes(q))return [q.icon+' 餵食 🌾 1',()=>{
+ if(!farm.wheat)return notice('🌱 → 🌾')
+ farm.wheat--;farm.fed[k]++;farm.eggs++;notice(farm.fed[k]%3===0&&farm.fed[k]<=9?'🥚 → 🐣':'❤️ 🥚 +1')
+ }]
+ if(q===mill)return ['🌾 1 → 麵粉',()=>{if(!farm.wheat)return notice('🌱 → 🌾');farm.wheat--;farm.flour++;notice('🥣 +1')}]
+ if(q===stove){
+ if(farm.oven>now)return ['🔥 '+Math.ceil((farm.oven-now)/1000),()=>beep(250)]
+ if(farm.oven)return ['🍞 出爐',()=>{let amount=farm.rich?3:1;farm.bread+=amount;farm.oven=0;notice('🍞 +'+amount)}]
+ return ['🥣 1 '+(farm.eggs?'🥚 1 ':'')+'→ 🍞',()=>{
+ if(!farm.flour)return notice('🌾 → 🥣')
+ farm.flour--;farm.rich=!!farm.eggs;if(farm.rich)farm.eggs--;farm.oven=now+3500;notice('🔥')
+ }]
+ }
+ return ['🍞 1 → ⭐ 1',()=>{if(!farm.bread)return notice('🥣 → 🍞');farm.bread--;farm.stars++;s.meat+=5;notice('⭐ +1 🍖 +5')}]
+}
+job.onclick=()=>{release();harvestTask()?.[1]()}
+function farmMove(dt){
+ let x=dx+(keys.d||keys.arrowright||0)-(keys.a||keys.arrowleft||0),z=dz+(keys.s||keys.arrowdown||0)-(keys.w||keys.arrowup||0),v=hypot(x,z)
+ walk=v>.08?sin(t*15):0
+ if(v>.08){face=Math.atan2(x,z);let d=dt*6/max(v,1);farmer.x=cl(farmer.x+x*d,-9,9);farmer.z=cl(farmer.z+z*d,-6.4,6.4)}
+}
+function poultry(x,z,k,a,size){
+ const c=[cream,0xffc943,0xffffff][k],h=k===2?1.28:.89,b=.055*sin(9*t+a)
+ function dot(col,u,y,v,w,d=w,l=w){orb(col,x+size*(u*cos(a)+v*sin(a)),(y+b)*size,z+size*(v*cos(a)-u*sin(a)),w*size,d*size,l*size)}
+ shadow(x,z,size);dot(c,0,.49,0,1,.89,1.1);dot(c,0,h,.31,.72)
+ if(k===2)dot(c,0,.88,.3,.42,1,.43)
+ if(k===0)dot(red,0,1.28,.31,.24,.36,.43)
+ dot(0xf57719,0,h-.04,.69,k===1?.58:.35,.19,.4)
+ for(let m of [-1,1]){dot(dark,m*.16,h+.1,.59,.095);dot(k===1?gold:0xffdda0,m*.43,.57,0,.33,.46,.74);dot(wood,m*.2,.15,.09,.2,.22,.29)}
+}
+function farmScene(){
+ let X=farmer.x*.69,Z=farmer.z*.65,now=Date.now()
+ cam.position.set(X,42,Z+32);cam.lookAt(X,0,Z);cam.updateMatrixWorld()
+ inventory.textContent='🌾 '+farm.wheat+'　🥣 '+farm.flour+'　🥚 '+farm.eggs+'　🍞 '+farm.bread+'　⭐ '+farm.stars
+ let task=harvestTask();job.hidden=!task;if(task)job.textContent=task[0]
+ box(0xffd690,0,-.46,0,21,.51,16.5);box(0x99d855,0,-.16,0,20,.32,15.5)
+ box(0xeac17f,0,.02,1.2,19,.035,1.7);box(0xeac17f,0,.022,0,1.65,.04,14)
+ for(let k=-9;k<=9;k++)for(let sign of [-1,1]){
+ box(wood,k,.52,sign*7.2,.18,1,.2);box(plank,k,.61,sign*7.2,1,.24,.12)
+ if(k%3===0){cyl(brown,k,.74,sign*7.55,.35,1.45,.35);orb(green,k,1.85,sign*7.55,2.25);orb(0x4dba60,k,2.59,sign*7.55,1.75)}
+ }
+ for(let {x,z,k} of beds){
+ let end=farm.plots[k],grown=end&&end<=now,h=.22+.83*cl(1-(end-now)/12000,0,1)
+ box(wood,x,.09,z,2.36,.17,2.36);box(0x874527,x,.19,z,2.13,.07,2.13)
+ for(let j=0;j<9;j++){
+ let a=x+(j%3-1)*.61,b=z+(floor(j/3)-1)*.61
+ if(end){box(grown?gold:green,a,.23+h/2,b,.076,h,.08,0,.11*sin(t*3+j));orb(grown?0xffda46:0x7dce38,a,.24+h,b,.33,.55,.32)}
+ else orb(brown,a,.22,b,.4,.14,.35)
+ }
+ if(k===0||grown||dist(farmer,beds[k])<1.65)label(x,1.86,z,grown?'🌾':end?'💧 '+Math.ceil((end-now)/1000):'🌱')
+ }
+ for(let {x,z,k,icon} of pens){
+ cyl(k===1?0x54dce2:0xb3e753,x,.055,z,3.55,.09,3.65)
+ for(let m of [-1,1])box(wood,x+m*1.66,.42,z,.16,.76,3.45)
+ let chicks=min(3,floor(farm.fed[k]/3))
+ for(let j=0;j<=chicks;j++){let a=t*(.59+k*.08)+j*2.1; poultry(x+.91*sin(a),z+.83*cos(a*1.4),k,cos(a)*1.35,j?.58:1)}
+ label(x,2.35,z,icon+' ❤️ '+farm.fed[k])
+ }
+ cyl(cream,3,1.5,-3.9,2.5,3,2.5);shape(cone,red,3,3.54,-3.9,3.36,1.74,3.36)
+ for(let k=0;k<4;k++){let a=t*.86+k*PI/2;box(wood,3-sin(a),2.56+cos(a),-2.52,.39,1.94,.16,0,a)}
+ orb(gold,3,2.56,-2.38,.46);label(3,4.4,-3.9,'🌾 → 🥣')
+ box(0xb85037,7.3,1,-3.9,2.74,2,2.36);box(brown,7.3,2.08,-3.9,3,.21,2.57);box(brown,8,2.75,-4.2,.74,1.4,.74)
+ box(dark,7.3,.95,-2.69,1.91,1.24,.09)
+ if(farm.oven>now)for(let m of [-1,0,1])shape(cone,gold,7.3+m*.43,.77,-2.57,.57,.94+.36*sin(t*11+m),.48)
+ else if(farm.oven)orb(plank,7.3,.77,-2.55,1.21,.63,.69)
+ label(7.3,3.35,-3.9,farm.oven?'🍞 '+max(0,Math.ceil((farm.oven-now)/1000)):'🥣 → 🍞')
+ box(wood,6,.62,3.75,3.7,1.23,1.56)
+ for(let m of [-1,1])box(brown,6+m*1.62,1.76,3.75,.16,2.11,.14)
+ for(let m=-3;m<=3;m++){box(m%2?red:cream,6+m*.56,2.83,3.75,.56,.22,2,0,0,.18);if(abs(m)<3)orb(plank,6+m*.58,1.48,4.16,.55,.44,.9)}
+ label(6,3.4,3.75,'🍞 → ⭐')
+ human(farmer,face,true)
+ if(popUntil>t)label(farmer.x,2.75,farmer.z,popText)
+ for(let k=num;k<labels.length;k++)labels[k].hidden=true
+ finish();r.render(scene,cam)
+}
+
 function render(){
  batch=dynamic;for(let m of batch.values())m.count=0
  let i=max(0,Math.round(s.x/24)),X=s.x-cl((s.x-24*i)*.25,-1.5,1.5)*cl((11-abs(s.x-24*i))/3,0,1),Z=s.z*.71
  cam.position.set(X,42,32+Z);cam.lookAt(X,0,Z);cam.updateMatrixWorld();num=0
+ gate.hidden=inside
+ if(farmingNow){farmScene();return}
  if(inside){room();return}
  expand.hidden=true;bedButton.hidden=true;workshop(i)
  for(let k=0;k<74;k++){
@@ -565,7 +678,7 @@ function render(){
 let prev=0
 function frame(ms){
  let dt=min(.055,(ms-prev)/1000);prev=ms
- if(!$('menu').open&&!document.hidden){if(started){t+=dt;if(inside)indoors(dt);else update(dt)}else if(center<0)update(0);render()}
+ if(!$('menu').open&&!document.hidden){if(started){t+=dt;if(farmingNow)farmMove(dt);else if(inside)indoors(dt);else update(dt)}else if(center<0)update(0);render()}
  requestAnimationFrame(frame)
 }
 requestAnimationFrame(frame)
