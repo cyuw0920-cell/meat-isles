@@ -489,15 +489,18 @@ function beast(e){
 const farm=s.farm??={wheat:3,flour:0,bread:0,eggs:0,plots:[0,1,0,0,0,0],fed:[0,0,0],oven:0,stars:0}
 const pump={x:.15,z:-2.4},pumpCost=12
 farm.coins??=farm.stars||0
-function sprinkler(now){
+function sprinkler(now,X){
  const {x,z}=pump
  if(!farm.pump){
  cyl(0x4685b0,x,.09,z,1.75,.15,1.75);rim(x,.2,z,1.65,farm.coins>=pumpCost?gold:cream)
  label(x,1.55,z,'💦 🪙 '+min(farm.coins,pumpCost)+'/'+pumpCost,min(1,farm.coins/pumpCost));return
  }
  cyl(0x1262ad,x,.31,z,1.3,.58,1.3);cyl(cream,x,.91,z,.36,1.25,.36)
- box(0x27bbfc,x,1.55,z,1.46,.32,.42,t*3);orb(gold,x,1.83,z,.41)
+ box(0x27bbfc,x,1.55,z,1.46,.32,.42,farm.pumpOff?0:t*3);orb(farm.pumpOff?red:gold,x,1.83,z,.41)
+ label(x,2.34,z,farm.pumpOff?'💦 ⏸️':'💦 🟢')
+ if(farm.pumpOff)return
  for(let bed of beds){
+ if(abs(bed.x-X)>W/scale/2+2)continue
  let end=farm.plots[bed.k];if(end<=now)continue
  for(let j=0;j<8;j++){
  let u=(now/840+j/8+bed.k*.12)%1
@@ -506,6 +509,56 @@ function sprinkler(now){
  }
 }
 const farmer={x:0,z:1},beds=Array.from({length:6},(_,k)=>({x:-7+2.55*(k%3),z:-3.7+2.6*floor(k/3),k}))
+
+const garage={x:3,z:-.15},rig={x:3,z:-.15,a:0},rigPrice=18
+let route=[],stopIndex=0,landSign,extra=0,rigFlash=0,rigText='',rigWait=0
+const irrigating=()=>farm.pump&&!farm.pumpOff
+const landPrice=()=>6+2*(beds.length-6)
+function layoutFields(){
+ beds.length=6
+ for(let k=6;k<farm.plots.length;k++)beds.push({x:-7-2.55*(1+floor((k-6)/2)),z:k%2?-1.1:-3.7,k})
+ extra=2.55*(beds.length-6)/2
+ landSign={x:-9.55-extra,z:-2.4}
+ route=[...beds.filter(b=>b.z<-2).sort((a,b)=>b.x-a.x),...beds.filter(b=>b.z>=-2).sort((a,b)=>a.x-b.x)]
+ stopIndex=0
+}
+layoutFields()
+function drive(dt){
+ if(!farm.tractor||farm.parked||t<rigWait)return
+ let b=route[stopIndex],now=Date.now()
+ move(rig,b,dt*min(15,5.5+extra*.45))
+ if(dist(rig,b)>.04)return
+ let end=farm.plots[b.k]
+ if(!end||end<=now){
+ if(end)farm.wheat+=4
+ farm.plots[b.k]=now+(irrigating()?4000:12000)
+ rigFlash=t+.52;rigText=end?'🌾 +4  🌱':'🌱';rigWait=t+.16
+ if(t-lastSave>1.5){save();lastSave=t}
+ }
+ stopIndex=(stopIndex+1)%route.length
+}
+function machines(){
+ const price=landPrice(),{x,z}=landSign
+ box(wood,x,.45,z,.17,.88,.16);box(plank,x,1,z,1.74,.76,.22)
+ rim(x,.08,z,2.25,farm.coins>=price?gold:cream)
+ label(x,1.82,z,'🌱 +2 🪙 '+price,min(1,farm.coins/price))
+ box(0x9f8869,3,.07,-.15,2.26,.12,1.92);rim(3,.16,-.15,1.84,cream)
+ label(3,1.95,-.15,farm.tractor?(farm.parked?'🚜 ⏸️':'🚜 🟢'):'🚜 🪙 '+rigPrice,min(1,farm.coins/rigPrice))
+ const a=rig.a,c=cos(a),d=sin(a),redPaint=farm.tractor?0xe83827:0x89959c
+ function part(col,u,y,v,w,h,l){box(col,rig.x+c*u+d*v,y,rig.z+c*v-d*u,w,h,l,a)}
+ part(redPaint,0,.81,.12,1,.56,1.52);part(0x64cce7,0,1.3,-.31,.87,.72,.83);part(redPaint,0,1.72,-.31,1.12,.17,1.05)
+ part(dark,.31,1.36,.55,.13,.72,.13);part(gold,0,.48,1.02,1.98,.17,.29)
+ for(let m=-3;m<=3;m++)part(cream,m*.29,.4,1.19,.09,.18,.42)
+ for(let k of [-1,1]){
+ part(cream,k*.32,.94,.9,.18,.18,.08)
+ for(let v of [-.53,.54]){
+ let w=v<0?.83:.59
+ orb(dark,rig.x+c*k*.59+d*v,.24+w/2,rig.z+c*v-d*k*.59,w)
+ orb(gold,rig.x+c*k*(.59+w*.4)+d*v,.24+w/2,rig.z+c*v-d*k*(.59+w*.4),w*.43)
+ }
+ }
+ if(t<rigFlash)label(rig.x,2.12,rig.z,rigText)
+}
 const flocks=['🐔','🦆','🪿'],pens=flocks.map((icon,k)=>({x:-7+k*3.7,z:4.45,icon,k}))
 const mill={x:3,z:-3.9},stove={x:7.3,z:-3.9},stall={x:6,z:3.75}
 let farmingNow=false,popUntil=0,popText=''
@@ -528,10 +581,30 @@ gate.onclick=()=>{
 }
 function notice(txt){popText=txt;popUntil=t+1.25;beep(630);save()}
 function harvestTask(){
- const now=Date.now(),q=[...beds,...pens,mill,stove,stall,pump].sort((a,b)=>dist(a,farmer)-dist(b,farmer))[0]
+ const now=Date.now(),q=[...beds,...pens,mill,stove,stall,pump,garage,landSign].sort((a,b)=>dist(a,farmer)-dist(b,farmer))[0]
  if(dist(q,farmer)>(beds.includes(q)?1.65:2.35))return null
+ if(q===landSign){
+ const price=landPrice()
+ return ['🌱 買地 +2 🪙 '+price,()=>{
+ if(q!==landSign)return
+ if(farm.coins<price)return notice('🍞 → 🪙 '+(price-farm.coins))
+ farm.coins-=price;farm.plots.push(0,0);layoutFields();notice('🌱 +2')
+ }]
+ }
+ if(q===garage){
+ if(farm.tractor)return [farm.parked?'🚜 ▶️ 啟動':'🚜 ⏸️ 暫停',()=>{farm.parked=!farm.parked;notice(farm.parked?'🚜 ⏸️':'🚜 🟢')}]
+ return ['🚜 買車 🪙 '+rigPrice,()=>{
+ if(farm.tractor)return
+ if(farm.coins<rigPrice)return notice('🍞 → 🪙 '+(rigPrice-farm.coins))
+ farm.coins-=rigPrice;farm.tractor=true;notice('🚜 ✨')
+ }]
+ }
  if(q===pump){
- if(farm.pump)return null
+ if(farm.pump)return [farm.pumpOff?'💦 ▶️ 開啟':'💦 ⏸️ 關閉',()=>{
+ farm.pumpOff=!farm.pumpOff
+ if(!farm.pumpOff)farm.plots=farm.plots.map(end=>min(end,Date.now()+4000))
+ notice(farm.pumpOff?'💦 ⏸️':'💦 🟢')
+ }]
  return ['🔨 💦 🪙 '+farm.coins+'/'+pumpCost,()=>{
  if(farm.pump)return
  if(farm.coins<pumpCost)return notice('🍞 → 🪙 '+(pumpCost-farm.coins))
@@ -542,8 +615,8 @@ function harvestTask(){
  let k=q.k
  if(beds.includes(q)){
  let end=farm.plots[k]
- if(!end)return ['🌱 播種',()=>{farm.plots[k]=now+(farm.pump?4000:12000);notice('🌱 💧')}]
- if(end>now&&farm.pump)return null
+ if(!end)return ['🌱 播種',()=>{farm.plots[k]=now+(irrigating()?4000:12000);notice('🌱 💧')}]
+ if(end>now&&irrigating())return null
  if(end>now)return ['🌱 💧 澆水',()=>{farm.plots[k]=max(now,end-4000);notice('💧 −4')}]
  return ['🌾 收割',()=>{farm.wheat+=4;farm.plots[k]=0;notice('🌾 +4')}]
  }
@@ -564,9 +637,10 @@ function harvestTask(){
 }
 job.onclick=()=>{release();harvestTask()?.[1]()}
 function farmMove(dt){
+ drive(dt)
  let x=dx+(keys.d||keys.arrowright||0)-(keys.a||keys.arrowleft||0),z=dz+(keys.s||keys.arrowdown||0)-(keys.w||keys.arrowup||0),v=hypot(x,z)
  walk=v>.08?sin(t*15):0
- if(v>.08){face=Math.atan2(x,z);let d=dt*6/max(v,1);farmer.x=cl(farmer.x+x*d,-9,9);farmer.z=cl(farmer.z+z*d,-6.4,6.4)}
+ if(v>.08){face=Math.atan2(x,z);let d=dt*6/max(v,1);farmer.x=cl(farmer.x+x*d,-10.4-extra,9);farmer.z=cl(farmer.z+z*d,-6.4,6.4)}
 }
 function poultry(x,z,k,a,size){
  const c=[cream,0xffc943,0xffffff][k],h=k===2?1.28:.89,b=.055*sin(9*t+a)
@@ -578,26 +652,27 @@ function poultry(x,z,k,a,size){
  for(let m of [-1,1]){dot(dark,m*.16,h+.1,.59,.095);dot(k===1?gold:0xffdda0,m*.43,.57,0,.33,.46,.74);dot(wood,m*.2,.15,.09,.2,.22,.29)}
 }
 function farmScene(){
- let X=farmer.x*.69,Z=farmer.z*.65,now=Date.now()
+ let X=farmer.x-cl(farmer.x*.31,-2.7,2.7),Z=farmer.z*.65,now=Date.now()
  cam.position.set(X,42,Z+32);cam.lookAt(X,0,Z);cam.updateMatrixWorld()
  inventory.textContent='🌾 '+farm.wheat+'　🥣 '+farm.flour+'　🥚 '+farm.eggs+'　🍞 '+farm.bread+'　🪙 '+farm.coins
  let task=harvestTask();job.hidden=!task;if(task)job.textContent=task[0]
- box(0xffd690,0,-.46,0,21,.51,16.5);box(0x99d855,0,-.16,0,20,.32,15.5)
- box(0xeac17f,0,.02,1.2,19,.035,1.7);box(0xeac17f,0,.022,0,1.65,.04,14)
- for(let k=-9;k<=9;k++)for(let sign of [-1,1]){
+ box(0xffd690,-1.1-extra/2,-.46,0,23.2+extra,.51,16.5);box(0x99d855,-1.1-extra/2,-.16,0,22.2+extra,.32,15.5)
+ box(0xeac17f,-1-extra/2,.02,1.2,21+extra,.035,1.7);box(0xeac17f,0,.022,0,1.65,.04,14)
+ for(let k=max(-11-floor(extra),floor(X-W/scale/2)-2);k<=min(9,X+W/scale/2+2);k++)for(let sign of [-1,1]){
  box(wood,k,.52,sign*7.2,.18,1,.2);box(plank,k,.61,sign*7.2,1,.24,.12)
  if(k%3===0){cyl(brown,k,.74,sign*7.55,.35,1.45,.35);orb(green,k,1.85,sign*7.55,2.25);orb(0x4dba60,k,2.59,sign*7.55,1.75)}
  }
- sprinkler(now)
+ sprinkler(now,X)
  for(let {x,z,k} of beds){
- let end=farm.plots[k],grown=end&&end<=now,h=.22+.83*cl(1-(end-now)/(farm.pump?4000:12000),0,1)
+ if(abs(x-X)>W/scale/2+2)continue
+ let end=farm.plots[k],grown=end&&end<=now,h=.22+.83*cl(1-(end-now)/(irrigating()?4000:12000),0,1)
  box(wood,x,.09,z,2.36,.17,2.36);box(0x874527,x,.19,z,2.13,.07,2.13)
  for(let j=0;j<9;j++){
  let a=x+(j%3-1)*.61,b=z+(floor(j/3)-1)*.61
  if(end){box(grown?gold:green,a,.23+h/2,b,.076,h,.08,0,.11*sin(t*3+j));orb(grown?0xffda46:0x7dce38,a,.24+h,b,.33,.55,.32)}
  else orb(brown,a,.22,b,.4,.14,.35)
  }
- if(k===0||grown||dist(farmer,beds[k])<1.65)label(x,1.86,z,grown?'🌾':end?'💧 '+Math.ceil((end-now)/1000):'🌱')
+ if((k===0||grown||dist(farmer,beds[k])<1.65)&&abs(x-X)<W/scale/2+1)label(x,1.86,z,grown?'🌾':end?'💧 '+Math.ceil((end-now)/1000):'🌱')
  }
  for(let {x,z,k,icon} of pens){
  cyl(k===1?0x54dce2:0xb3e753,x,.055,z,3.55,.09,3.65)
@@ -618,6 +693,7 @@ function farmScene(){
  for(let m of [-1,1])box(brown,6+m*1.62,1.76,3.75,.16,2.11,.14)
  for(let m=-3;m<=3;m++){box(m%2?red:cream,6+m*.56,2.83,3.75,.56,.22,2,0,0,.18);if(abs(m)<3)orb(plank,6+m*.58,1.48,4.16,.55,.44,.9)}
  label(6,3.4,3.75,'🍞 → 🪙')
+ machines()
  human(farmer,face,true)
  if(popUntil>t)label(farmer.x,2.75,farmer.z,popText)
  for(let k=num;k<labels.length;k++)labels[k].hidden=true
