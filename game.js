@@ -68,7 +68,7 @@ function lumber(i){
 action.onclick=()=>{
  release();start()
  if(inside){inside=false;nap=false;for(let m of land.values())m.visible=true;save();return}
- if(s.houses[center]===12&&dist(s,house(center))<2){inside=true;save();return}
+ if(s.houses[center]===12&&dist(s,house(center))<2){inside=true;Object.assign(guest,point(0,2));face=0;walk=0;save();return}
  if(dist(s,bench(center))<1.95)craft()
 }
 const bedButton=document.createElement('button');document.body.append(bedButton);bedButton.hidden=true
@@ -89,32 +89,93 @@ function workshop(i){
  if(n===12){
  box(brown,x,.94,z+1.2,.87,1.6,.13);orb(gold,x+.27,.91,z+1.31,.14)
  for(let k of [-1,1]){box(0x8aebfa,x+k*.9,1.3,z+1.21,.55,.61,.13);box(red,x+k*.82,2.45,z,2.05,.24,3,0,-k*.55)}
- box(brown,x+1,2.75,z-.65,.42,1.45,.5);label(x,3.25,z,'🏡 家')
+ box(brown,x+1,2.75,z-.65,.42,1.45,.5);let level=s.villas[i]||1
+ if(level>1){
+ for(let k of [-1,1]){
+ box(cream,x+k*1.82,1,z,.98,2,2.5);box(0x75d6ff,x+k*1.82,1.14,z+1.28,.69,1,.1)
+ shape(cone,level===3?gold:red,x+k*1.82,2.43,z,1.68,1.22,1.68)
+ if(level===3)cyl(cream,x+k*1.17,1.33,z+1.55,.22,2.65,.22)
+ }
+ if(level===3){box(0x254b73,x,2.52,z,3.1,1.45,2.9);box(gold,x,3.33,z,3.42,.22,3.14);for(let k of [-1,0,1])box(0xafffff,x+k*.88,2.57,z+1.49,.55,.84,.12)}
+ }
+ label(x,3.65,z,['','🏡 家','🏠 ⭐⭐','🏰 ⭐⭐⭐'][level])
  }
  if(!s.logs&&n<12&&!s.boards){let o=trees.filter(o=>o.i===i&&!stumps.has(o.id)).sort((a,b)=>dist(a,s)-dist(b,s))[0];if(o)label(o.x,1.6,o.z,'🪓 🪵')}
  for(let k=0;k<min(5,s.logs);k++)box(wood,s.x+.6,.7+k*.23,s.z+.21,.8,.2,.22)
 }
+s.villas??={}
+const guest=point(0,3),tier=()=>s.villas[center]||1
+const expand=document.createElement('button')
+document.body.append(expand);expand.hidden=true
+expand.style.cssText='position:fixed;top:calc(68px + env(safe-area-inset-top));right:3%;background:#96501d;border:3px solid #ffda61;padding:10px 16px'
+let shine=0,musicAt=0
+expand.onclick=()=>{
+ if(!inside||nap||tier()>=3)return
+ let cost=tier()*12
+ if(s.boards<cost){beep(200);return}
+ s.boards-=cost;s.villas[center]=tier()+1;shine=t+2;save()
+ ;[440,554,659,880].forEach((f,k)=>setTimeout(()=>beep(f,.4),120*k))
+}
+function indoors(dt){
+ if(nap){walk=0;return}
+ let x=dx+(keys.d||keys.arrowright||0)-(keys.a||keys.arrowleft||0),z=dz+(keys.s||keys.arrowdown||0)-(keys.w||keys.arrowup||0),v=hypot(x,z)
+ walk=v>.08?sin(t*15):0
+ if(v<=.08)return
+ face=Math.atan2(x,z)
+ let l=tier(),w=6+(l-1)*4,d=4.4+(l-1)*1.6,speed=dt*5.9/max(1,v)
+ const free=(a,b)=>!(abs(a+4)<1.86&&abs(b+1.9)<2.55||abs(a-4)<1.8&&abs(b+3)<1.05||l>=2&&(abs(a+8)<1.55&&abs(b)<3||abs(a-8)<1.75&&abs(b+3)<1.7)||l===3&&(abs(a-11)<2.7&&abs(b-3)<2.5||abs(a+12)<1.45&&abs(b+4)<1.6))
+ let a=cl(guest.x+x*speed,-w,w),b=cl(guest.z+z*speed,-d,d)
+ if(free(a,guest.z))guest.x=a
+ if(free(guest.x,b))guest.z=b
+ if(l>=2&&dist(guest,point(8,-3))<3.15&&t>musicAt){musicAt=t+.32;beep([523,659,784,1046][floor(t*3)%4],.5)}
+}
 function room(){
  for(let m of land.values())m.visible=false
- cam.position.set(0,42,32);cam.lookAt(0,0,0);cam.updateMatrixWorld()
+ let l=tier(),w=6.5+(l-1)*4,d=5+(l-1)*1.6,X=nap?-4:guest.x*.76,Z=nap?-2:guest.z*.68
+ cam.position.set(X,42,32+Z);cam.lookAt(X,0,Z);cam.updateMatrixWorld()
+ inventory.textContent='🪵 '+s.logs+'   🟫 '+s.boards
+ expand.hidden=nap||l===3;expand.textContent='🏡 ⬆️ 🟫 '+min(s.boards,l*12)+'/'+l*12
+ expand.style.background=s.boards>=l*12?'#138e64':'#96501d'
  action.hidden=false;action.textContent='🚪 出門';bedButton.hidden=false;bedButton.textContent=nap?'☀️ 起床':'🛏️ 睡覺'
  box(0x28203e,0,-.4,0,100,.2,100)
- for(let k=0;k<14;k++)box(k%2?wood:plank,0,-.1,k*.7-4.55,13,.2,.69)
+ for(let k=0;k<24;k++)box(l===3?(k%2?0xfff4db:0xffebcf):(k%2?wood:plank),0,-.1,-d+(k+.5)*d/12,2*w,.2,d/12-.014)
  for(let k=0;k<8;k++){
- box(k%2?brown:wood,0,.2+k*.45,-5,13,.44,.35)
- for(let l of [-1,1])box(wood,l*6.4,.2+k*.33,0,.3,.32,10)
+ let wall=l===3?0x1f5271:k%2?brown:wood
+ box(wall,0,.2+k*.45,-d,w*2,.44,.35)
+ for(let a of [-1,1])box(wall,a*w,.2+k*.33,0,.3,.32,d*2)
  }
- box(nap?0x334286:0x88dfff,0,2,-4.78,3.4,2,.14);box(cream,0,2,-4.68,.14,2,.14);box(cream,0,2,-4.66,3.4,.13,.14)
+ for(let j=1-l;j<l;j++){
+ let x=j*5.6
+ box(nap?0x334286:0x88dfff,x,2,.22-d,3.4,2,.14);box(cream,x,2,.32-d,.14,2,.14);box(cream,x,2,.34-d,3.4,.13,.14)
+ for(let a of [-1,1])box(l===3?gold:red,x+a*1.86,1.9,.4-d,.44,3,.36)
+ }
+ if(l>=2){
+ box(0x7837a8,-8,.62,0,2,1.1,5);box(0x542584,-8.85,1.34,0,.42,1.65,5)
+ for(let k of [-1,0,1])box(k?0xd479ca:gold,-7.95,1.34,k*1.59,1.6,.52,1.46)
+ box(dark,8,.88,-3,2.86,1.72,2.2);box(gold,8,1.7,-3,2.92,.12,2.26)
+ for(let k=0;k<12;k++){box(0xffffff,6.68+k*.24,1.36,-1.87,.21,.12,.65);if(k%3)box(dark,6.56+k*.24,1.45,-2,.08,.1,.36)}
+ label(8,2.4,-3,'🎵');label(-8,2.2,0,'🛋️')
+ }
+ if(l===3){
+ box(gold,11,.23,3,5,.48,4.5);box(0x40daff,11,.5,3,4.5,.12,4)
+ for(let k=0;k<16;k++)orb(0xd8ffff,11+sin(k*3)*1.86,.61+.09*sin(k+t*4),3+cos(k*7)*1.65,.18)
+ rim(11,.7,3,1.5,red);label(11,1.4,3,'🛟')
+ cyl(gold,-12,.55,-4,1.4,1.1,1.4);orb(0x48a56f,-12,2.15,-4,2.1,2.6,2.1)
+ for(let x of [-5,0,5]){
+ rim(x,3.5,-4,2,gold)
+ for(let k=0;k<8;k++){let a=k*PI/4;orb(k%2?cream:gold,x+sin(a),3.44+.08*sin(t+k),-4+cos(a),.34,.73,.34)}
+ }
+ }
  cyl(0xd34457,0,.05,.6,5,.1,4);rim(0,.13,.6,3.6,cream)
  box(brown,-4,.36,-1.9,3,.72,4.5);box(cream,-4,.83,-1.9,2.9,.34,4.4);box(0xffffff,-4,1.1,-3.32,2.35,.26,.91);box(0x2795aa,-4,1.11,-1.25,2.96,.31,3.1)
  box(brown,4,1,-3,2.8,2,1.2);orb(gold,4,2.58,-3,1);shape(cone,cream,4,3.05,-3,1.54,1.12,1.54)
  if(nap){box(0xffbe83,-4,1.52,-3.18,1,.65,.95);box(red,-4,1.57,-3.67,1.1,.65,.35);for(let k of [-1,1])box(dark,-4+k*.2,1.86,-3.17,.18,.04,.06);label(-4,2.6,-3,'💤')}
- else human(point(0,.4),0,true)
- for(let k=0;k<min(maxI,6);k++)label(-4.5+k*1.8,.5,3,['🐥','🐮','🐑','🐰','🐷','🐱'][k])
+ else human(guest,face,true)
+ if(t<shine)label(guest.x,3,guest.z,'✨ 🏡 '+l+' ⭐')
+ for(let k=0;k<min(maxI,6);k++)label(-4.5+k*1.8,.5,3.8,['🐥','🐮','🐑','🐰','🐷','🐱'][k])
  for(let k=num;k<labels.length;k++)labels[k].hidden=true
  finish();r.render(scene,cam)
 }
-
 function terrain(){
  trees.length=0
  for(let m of land.values()){scene.remove(m);m.dispose()}land.clear();batch=land
@@ -315,12 +376,12 @@ function human(p,a,hero){
  part(brown,k*.23,.24,k*(hero?walk:sin(t*10))*.21,.32,.42,.44)
  part(0xffbe83,k*.48,.85,.12,.24,.41,.36)
  }
- if(hero){
+ if(hero&&!inside){
  let v=swing>0?1.2:.48
  part(brown,.65,.87,v,.13,1.48,.15);part(lv>1?gold:0xbbeafa,.75,1.45,v,.72,.55,.21)
  rim(x,.068,z,2.05,0xffffff)
  }
- let n=hero?s.meat:p.n
+ let n=inside?0:hero?s.meat:p.n
  for(let k=0;k<min(n,50);k++)meat(x-sin(a)*.62+sin(t*4-k*.18)*k*.013,1.22+k*min(.37,5/max(n,1))+b,z-cos(a)*.62,1.1)
 }
 function beast(e){
@@ -343,7 +404,7 @@ function render(){
  let i=max(0,Math.round(s.x/24)),X=s.x-cl((s.x-24*i)*.25,-1.5,1.5)*cl((11-abs(s.x-24*i))/3,0,1),Z=s.z*.71
  cam.position.set(X,42,32+Z);cam.lookAt(X,0,Z);cam.updateMatrixWorld();num=0
  if(inside){room();return}
- bedButton.hidden=true;workshop(i)
+ expand.hidden=true;bedButton.hidden=true;workshop(i)
  for(let k=0;k<74;k++){
  let x=i*24-20+k*17%40,z=-16+k*31%33
  if(abs(z)>10||abs(x-Math.round(x/24)*24)>10||x<-10)box(0x9efcf9,x,-.76+sin(t*2+k)*.07,z,.45+sin(k)*.28,.05,.12)
@@ -439,7 +500,7 @@ function render(){
 let prev=0
 function frame(ms){
  let dt=min(.055,(ms-prev)/1000);prev=ms
- if(!$('menu').open&&!document.hidden){if(started){t+=dt;if(!inside)update(dt)}else if(center<0)update(0);render()}
+ if(!$('menu').open&&!document.hidden){if(started){t+=dt;if(inside)indoors(dt);else update(dt)}else if(center<0)update(0);render()}
  requestAnimationFrame(frame)
 }
 requestAnimationFrame(frame)
