@@ -1,7 +1,58 @@
 import * as T from './three.js'
 const $=id=>document.getElementById(id),{sin,cos,abs,min,max,floor,hypot,PI}=Math,cl=(x,a,b)=>max(a,min(b,x))
-const key='meat-isles.v1',read=()=>{try{return JSON.parse(localStorage.getItem(key))}catch{}}
-let s=read()||{x:-3,z:1,meat:0,p:[],kills:0,mute:false,stock:0},save=()=>{try{localStorage.setItem(key,JSON.stringify(s))}catch{$('zone').textContent='⚠️ 存檔'}}
+const slotKey=n=>'meat-isles.v1'+(n===1?'':'.'+n),activeKey='meat-isles.active'
+let currentSlot=1,lastSave,leaving=false
+function read(){try{
+ const n=Number(localStorage.getItem(activeKey));if(n===2||n===3)currentSlot=n
+ const raw=localStorage.getItem(slotKey(currentSlot)),data=JSON.parse(raw)
+ if(raw!==null&&!Array.isArray(data?.p))throw Error()
+ lastSave=raw;return data
+}catch{}}
+let s=read()||{x:-3,z:1,meat:0,p:[],kills:0,mute:false,stock:0}
+function save(){
+ if(leaving)return false
+ try{
+  const k=slotKey(currentSlot)
+  if(lastSave===undefined||localStorage.getItem(k)!==lastSave)throw Error()
+  const raw=JSON.stringify(s);localStorage.setItem(k,raw);lastSave=raw;return true
+ }catch{$('zone').textContent='⚠️ 存檔';return false}
+}
+function showSlots(){
+ const menu=$('menu'),box=$('stats')
+ menu.style.cssText='width:min(520px,96vw);padding:14px;touch-action:pan-y;overflow:auto'
+ box.innerHTML='';box.style.cssText='font-size:clamp(15px,2vw,19px);touch-action:pan-y'
+ const warn=()=>alert('無法存檔，請確認瀏覽器空間或其他遊戲分頁。')
+ if(!save()){box.textContent='⚠️ 未存檔，請確認空間或其他分頁';return}
+ box.textContent='💾 已存檔 · 🏝️ '+(maxI+1)+'　⚔️ '+s.kills+'　🧺 '+s.stock
+ for(const n of [1,2,3]){
+  const k=slotKey(n),raw=localStorage.getItem(k),mine=n===currentSlot,name=localStorage.getItem(k+'.name')||'冒險 '+n
+  const row=document.createElement('div');box.append(row)
+  row.style.cssText='display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:6px;margin-top:12px;align-items:center'
+  function btn(text,color,fn){
+   const b=document.createElement('button');b.textContent=text;b.style.cssText='min-height:46px;overflow:hidden;text-overflow:ellipsis;padding:8px;background:'+color
+   b.onclick=()=>{if(leaving)return;try{fn()}catch{warn()}};row.append(b);return b
+  }
+  const title=['','🐣','🐮','🐑'][n]+' '+n+' · '+(raw?name:'新遊戲')
+  const play=btn((mine?'⭐ ':raw?'▶ ':'＋ ')+title,mine?'#a96613':'#147e76',()=>{
+   if(mine)return menu.close()
+   if(!save()||localStorage.getItem(k)!==raw)return warn()
+   if(raw&&!Array.isArray(JSON.parse(raw)?.p))return warn()
+   localStorage.setItem(activeKey,String(n));leaving=true;location.reload()
+  });play.style.textAlign='left'
+  if(!raw){play.style.gridColumn='1/-1';continue}
+  btn('✏️ 改名','#376497',()=>{
+   const next=prompt('✏️ 存檔名稱（最多 12 字）',name)?.trim()
+   if(next){localStorage.setItem(k+'.name',Array.from(next).slice(0,12).join(''));showSlots()}
+  })
+  btn('🗑️','#944455',()=>{
+   if(!confirm('確定要刪除「'+title+'」的全部進度嗎？刪除後無法復原。'))return
+   if(localStorage.getItem(k)!==raw)return warn()
+   if(mine){const other=[1,2,3].find(i=>i!==n&&localStorage.getItem(slotKey(i)));localStorage.setItem(activeKey,String(other||n))}
+   localStorage.removeItem(k);localStorage.removeItem(k+'.name')
+   if(mine){leaving=true;location.reload()}else showSlots()
+  }).ariaLabel='刪除 '+title
+ }
+}
 const scene=new T.Scene(),cam=new T.OrthographicCamera(-1,1,1,-1,.1,180),r=new T.WebGLRenderer({antialias:true})
 document.body.prepend(r.domElement)
 scene.background=new T.Color(0x42c4d8)
@@ -315,7 +366,7 @@ onblur=onpagehide=()=>{release();save()}
 document.onvisibilitychange=()=>{release();save()}
 $('sound').onclick=()=>{s.mute=!s.mute;$('sound').textContent=s.mute?'🔇':'🔊';save()}
 if(s.mute)$('sound').textContent='🔇'
-$('pause').onclick=()=>{release();save();$('stats').textContent='🏝️ '+(maxI+1)+'　⚔️ '+s.kills+'　🧺 '+s.stock;$('menu').showModal()}
+$('pause').onclick=()=>{release();showSlots();$('menu').showModal()}
 $('resume').onclick=()=>$('menu').close()
 let enemies=[],drops=[],fx=[],staff=[],cool=0,pay=0,auto=0,lastSave=0,project=new T.Vector3(),labels=[]
 const dist=(a,b)=>hypot(a.x-b.x,a.z-b.z),point=(x,z)=>({x,z}),site=(i,j)=>point(24*i+sites[j][0],sites[j][1])
